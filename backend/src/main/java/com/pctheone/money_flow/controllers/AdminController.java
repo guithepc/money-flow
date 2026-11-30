@@ -1,7 +1,9 @@
 package com.pctheone.money_flow.controllers;
 
 import com.pctheone.money_flow.config.AdminAccess;
+import com.pctheone.money_flow.dto.AdminFunnelDTO;
 import com.pctheone.money_flow.dto.AdminMetricsDTO;
+import com.pctheone.money_flow.services.AdminFunnelService;
 import com.pctheone.money_flow.services.AdminMetricsService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,10 +20,12 @@ public class AdminController {
     private static final Logger log = LoggerFactory.getLogger(AdminController.class);
 
     private final AdminMetricsService metricsService;
+    private final AdminFunnelService funnelService;
     private final AdminAccess adminAccess;
 
-    public AdminController(AdminMetricsService metricsService, AdminAccess adminAccess) {
+    public AdminController(AdminMetricsService metricsService, AdminFunnelService funnelService, AdminAccess adminAccess) {
         this.metricsService = metricsService;
+        this.funnelService = funnelService;
         this.adminAccess = adminAccess;
     }
 
@@ -31,5 +35,14 @@ public class AdminController {
         adminAccess.require(ownerId);
         log.info("Admin metrics requested by ownerId={}", ownerId);
         return ResponseEntity.ok(metricsService.collect());
+    }
+
+    //---- Activation funnel per signup week (PCT-67).
+    @GetMapping("/funnel")
+    public ResponseEntity<AdminFunnelDTO> funnel() {
+        Integer ownerId = (Integer) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        adminAccess.require(ownerId);
+        log.info("Admin funnel requested by ownerId={}", ownerId);
+        return ResponseEntity.ok(funnelService.collect());
     }
 }
