@@ -81,7 +81,7 @@ export function Admin() {
             <Stat label="Total" value={metrics.totalUsers} />
             <Stat label="Novos · 7d" value={metrics.newUsers7d} sub={`${nf.format(metrics.newUsers30d)} em 30d`} />
             <Stat label="Ativos · 7d" value={metrics.activeUsers7d} sub={`${nf.format(metrics.activeUsers30d)} em 30d`} />
-            <Stat label="Telegram vinculado" value={metrics.usersWithTelegram} sub={`${nf.format(metrics.usersAcceptedTerms)} aceitaram termos`} />
+            <Stat label="Aceitaram termos" value={metrics.usersAcceptedTerms} />
           </Section>
 
           <Section title="Transações">

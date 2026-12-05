@@ -48,4 +48,12 @@ class WebConfigCorsTest {
         Assertions.assertNotNull(admin, "No CORS mapping for /api/admin/**");
         Assertions.assertNotNull(admin.checkHttpMethod(HttpMethod.GET), "GET must be allowed for the metrics endpoint");
     }
+
+    //---- The PWA voice screen posts to /api/agent/text and /api/agent/voice (npm run dev talks to :8080 cross-origin).
+    @Test
+    void agentMappingAllowsPost() {
+        CorsConfiguration agent = corsConfigurations().get("/api/agent/**");
+        Assertions.assertNotNull(agent, "No CORS mapping for /api/agent/**");
+        Assertions.assertNotNull(agent.checkHttpMethod(HttpMethod.POST), "POST must be allowed for the agent endpoints");
+    }
 }

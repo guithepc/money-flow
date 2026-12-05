@@ -27,7 +27,6 @@ public class AdminMetricsService {
     public AdminMetricsDTO collect() {
         return new AdminMetricsDTO(
                 metrics.totalUsers(),
-                metrics.usersWithTelegram(),
                 metrics.usersAcceptedTerms(),
                 metrics.newUsers(7),
                 metrics.newUsers(30),

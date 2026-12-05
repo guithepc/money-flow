@@ -5,8 +5,8 @@ import com.pctheone.money_flow.enums.CurrencyEnum;
 import com.pctheone.money_flow.enums.OperationTypeEnum;
 import com.pctheone.money_flow.services.WebOnboardingService;
 import com.pctheone.money_flow.services.agent.AgentService;
-import com.pctheone.money_flow.services.telegram.VoiceTranscriptionService;
-import com.pctheone.money_flow.services.telegram.VoiceUsageService;
+import com.pctheone.money_flow.services.capture.VoiceTranscriptionService;
+import com.pctheone.money_flow.services.capture.VoiceUsageService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -140,6 +140,20 @@ public class AgentControllerTest {
         mockMvc.perform(multipart("/api/agent/voice").file(new MockMultipartFile("audio", "x.flac", "audio/flac", AUDIO)))
                 .andExpect(status().isUnsupportedMediaType());
         Mockito.verifyNoInteractions(agentService, usageService);
+    }
+
+    @Test
+    void interruptedTurnStillReturnsWhatWasRegistered() throws Exception {
+        Mockito.when(agentService.ask(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any()))
+                .thenReturn(new AgentService.Reply(null, List.of(new CaptureResponseDTO.Transaction(
+                        56, OperationTypeEnum.EXPENSE, new BigDecimal("40"), CurrencyEnum.BRL, "Nubank", "Casa", new BigDecimal("460"))),
+                        List.of("register_transaction"), true));
+
+        mockMvc.perform(post("/api/agent/text").contentType(MediaType.APPLICATION_JSON).content("{\"text\": \"paguei 40 de luz\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("INTERRUPTED"))
+                .andExpect(jsonPath("$.transactions[0].id").value(56));
+        Mockito.verify(onboardingService).transactionRegistered(OWNER_ID);
     }
 
     @Test

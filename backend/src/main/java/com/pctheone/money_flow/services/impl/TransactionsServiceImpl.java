@@ -206,13 +206,6 @@ public class TransactionsServiceImpl implements TransactionsService {
 
     @Override
     @Transactional
-    public Optional<DeletedTransactionDTO> deleteTransactionByDisplayNumber(Integer displayNumber, Integer ownerId) {
-        return transactionsRepository.findByOwnerOwnerIdAndDisplayNumber(ownerId, displayNumber)
-                .flatMap(transaction -> deleteTransaction(transaction.getTransactionsId(), ownerId));
-    }
-
-    @Override
-    @Transactional
     public Optional<DeletedTransactionDTO> deleteTransaction(Integer id, Integer ownerId) {
         Optional<TransactionsEntity> transactionsEntity = transactionsRepository.findById(id);
         if (transactionsEntity.isEmpty()){

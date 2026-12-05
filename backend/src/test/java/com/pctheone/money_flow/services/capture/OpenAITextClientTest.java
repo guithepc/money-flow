@@ -1,4 +1,4 @@
-package com.pctheone.money_flow.services.telegram;
+package com.pctheone.money_flow.services.capture;
 
 import com.openai.core.ObjectMappers;
 import com.openai.models.responses.Response;

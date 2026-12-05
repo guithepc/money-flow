@@ -4,8 +4,8 @@ import com.pctheone.money_flow.dto.AgentResponseDTO;
 import com.pctheone.money_flow.services.WebOnboardingService;
 import com.pctheone.money_flow.services.agent.AgentService;
 import com.pctheone.money_flow.services.agent.AgentService.Turn;
-import com.pctheone.money_flow.services.telegram.VoiceTranscriptionService;
-import com.pctheone.money_flow.services.telegram.VoiceUsageService;
+import com.pctheone.money_flow.services.capture.VoiceTranscriptionService;
+import com.pctheone.money_flow.services.capture.VoiceUsageService;
 import com.pctheone.money_flow.utils.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -107,7 +107,7 @@ public class AgentController {
         //---- The first transaction registered during onboarding finishes it, as in capture.
         if (!reply.registered().isEmpty())
             webOnboardingService.transactionRegistered(ownerId);
-        return new AgentResponseDTO("ANSWERED", transcription, reply.answer(), reply.registered(), remaining);
+        return new AgentResponseDTO(reply.interrupted() ? "INTERRUPTED" : "ANSWERED", transcription, reply.answer(), reply.registered(), remaining);
     }
 
     //---- The phone's own date (near midnight the server's day can differ); anything more than a day off is ignored.

@@ -55,7 +55,14 @@ public class AgentService {
 
     public record Turn(Role role, String text) {}
 
-    public record Reply(String answer, List<CaptureResponseDTO.Transaction> registered, List<String> toolsUsed) {}
+    //---- interrupted: the model call failed after tools had already registered something. The registrations are
+    //---- committed, so they go back to the PWA (with Undo) instead of a 502 that would invite a duplicate retry.
+    public record Reply(String answer, List<CaptureResponseDTO.Transaction> registered, List<String> toolsUsed, boolean interrupted) {
+
+        public Reply(String answer, List<CaptureResponseDTO.Transaction> registered, List<String> toolsUsed) {
+            this(answer, registered, toolsUsed, false);
+        }
+    }
 
     @Value("${agent.model:gpt-4o-mini}")
     String model;
@@ -83,7 +90,16 @@ public class AgentService {
         long tokens = 0;
         for (int round = 0; round < MAX_ROUNDS; round++) {
             boolean lastRound = round == MAX_ROUNDS - 1 || toolsUsed.size() >= MAX_TOOL_CALLS;
-            Response response = modelClient.create(params(instructions, input, lastRound));
+            Response response;
+            try {
+                response = modelClient.create(params(instructions, input, lastRound));
+            } catch (RuntimeException e) {
+                if (context.registered().isEmpty())
+                    throw e;
+                log.error("Agent model call failed for owner {} after registering {} transaction(s): {}",
+                        ownerId, context.registered().size(), e.getClass().getSimpleName());
+                return new Reply(null, List.copyOf(context.registered()), List.copyOf(toolsUsed), true);
+            }
             tokens += response.usage().map(usage -> usage.totalTokens()).orElse(0L);
 
             List<ResponseFunctionToolCall> calls = response.output().stream()
@@ -112,6 +128,10 @@ public class AgentService {
         AgentTool tool = tools.get(call.name());
         if (tool == null)
             return "{\"error\": \"unknown tool\"}";
+        if (tool.writes() && context.untrustedTextSeen())
+            return "{\"error\": \"not allowed after reading transaction descriptions in this turn: ask the owner to say it again in a new message\"}";
+        if (tool.returnsUntrustedText())
+            context.markUntrustedTextSeen();
         try {
             JsonNode arguments = Json.MAPPER.readTree(call.arguments() == null || call.arguments().isBlank() ? "{}" : call.arguments());
             return Json.MAPPER.writeValueAsString(tool.execute(arguments, context));

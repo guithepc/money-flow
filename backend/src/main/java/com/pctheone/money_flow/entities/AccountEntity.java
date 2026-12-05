@@ -22,7 +22,7 @@ public class AccountEntity {
     @Column(name = "account_id")
     private Integer accountId;
 
-    //---- 1, 2, 3... per owner, filled by a database trigger (V13). What the bot shows and accepts; the PK stays internal.
+    //---- 1, 2, 3... per owner, filled by a database trigger (V13). Shown to the user; the PK stays internal.
     @Generated(event = EventType.INSERT)
     @Column(name = "display_number", insertable = false, updatable = false)
     private Integer displayNumber;

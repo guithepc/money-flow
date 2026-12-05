@@ -16,8 +16,6 @@ public interface AccountService {
     AccountDeletionSummaryDTO deleteAccount(Integer accountId, Integer ownerId);
     void validateAccountOwnership(Integer accountId, Integer ownerId);
 
-    //---- Account id for the per-owner number the user typed in the bot. NOT_FOUND when the owner has no such account.
-    Integer accountIdByDisplayNumber(Integer displayNumber, Integer ownerId);
     boolean existsByDescription(String description, Integer ownerId);
 
     //---- Account used when the user doesn't say one: the most used in the last 90 days, ties to the lowest number.

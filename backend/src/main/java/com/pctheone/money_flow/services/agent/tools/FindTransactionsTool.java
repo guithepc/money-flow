@@ -46,6 +46,11 @@ public class FindTransactionsTool implements AgentTool {
     }
 
     @Override
+    public boolean returnsUntrustedText() {
+        return true;
+    }
+
+    @Override
     public Map<String, Object> parameters() {
         return object(Map.of(
                 "start_date", date("First day of the period, inclusive"),

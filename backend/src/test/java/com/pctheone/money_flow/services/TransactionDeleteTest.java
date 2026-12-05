@@ -120,7 +120,7 @@ public class TransactionDeleteTest {
 
     private Integer createOwner(String prefix) {
         String email = prefix + "-" + UUID.randomUUID() + "@delete.test";
-        OwnerEntity entity = ownerRepository.save(new OwnerEntity(null, prefix, email, null, "x".repeat(60), null, null, null, OnboardingStepEnum.DONE, null, null, null, null));
+        OwnerEntity entity = ownerRepository.save(new OwnerEntity(null, prefix, email, "x".repeat(60), null, OnboardingStepEnum.DONE, null, null, null));
         return entity.getOwnerId();
     }
 }

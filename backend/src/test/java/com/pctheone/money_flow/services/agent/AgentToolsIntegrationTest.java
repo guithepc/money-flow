@@ -154,7 +154,7 @@ public class AgentToolsIntegrationTest {
 
     private Integer createOwner(String prefix) {
         String email = prefix + "-" + UUID.randomUUID() + "@agent.test";
-        OwnerEntity owner = ownerRepository.save(new OwnerEntity(null, prefix, email, null, "x".repeat(60), null, null, null, OnboardingStepEnum.DONE, null, null, null, null));
+        OwnerEntity owner = ownerRepository.save(new OwnerEntity(null, prefix, email, "x".repeat(60), null, OnboardingStepEnum.DONE, null, null, null));
         return owner.getOwnerId();
     }
 }

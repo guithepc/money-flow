@@ -43,6 +43,11 @@ public class RegisterTransactionTool implements AgentTool {
     }
 
     @Override
+    public boolean writes() {
+        return true;
+    }
+
+    @Override
     public Map<String, Object> parameters() {
         return object(Map.of("sentence", string("The owner's words for this one transaction, in their language")));
     }

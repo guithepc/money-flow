@@ -17,8 +17,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
-//---- The PWA's onboarding, on the same owner state as the bot's (onboarding_step, language), so it resumes where the
-//---- person stopped in either channel. Same owner row lock as OnboardingStateMachine: bot and PWA never interleave.
+//---- The PWA's onboarding, on owner.onboarding_step and owner.language, so it resumes where the person stopped.
+//---- Every change takes the owner row lock, so two tabs never interleave.
 //---- The PWA has four steps: LANGUAGE -> ACCOUNTS -> FIRST_TRANSACTION -> DONE.
 @Service
 public class WebOnboardingService {
@@ -47,7 +47,7 @@ public class WebOnboardingService {
     }
 
     //---- First time: seeds the base categories in that language (only if the owner has none) and moves to accounts.
-    //---- Later (back button, or after the bot already passed this step) it only changes the language.
+    //---- Later (back button) it only changes the language.
     @Transactional
     public Status chooseLanguage(Integer ownerId, String code) {
         LanguageEnum language = parseLanguage(code);
@@ -56,7 +56,6 @@ public class WebOnboardingService {
         categoryService.seedBaseCategoriesIfNone(ownerId, language);
         if (owner.getOnboardingStep() == OnboardingStepEnum.LANGUAGE) {
             owner.setOnboardingStep(OnboardingStepEnum.ACCOUNT);
-            owner.setOnboardingDraft(null);
         }
         ownerRepository.save(owner);
         log.info("Owner {} chose language {} on the web", ownerId, language.code());
@@ -70,7 +69,6 @@ public class WebOnboardingService {
         requireAccount(ownerId);
         if (step(owner.getOnboardingStep()) == Step.ACCOUNTS || step(owner.getOnboardingStep()) == Step.LANGUAGE) {
             owner.setOnboardingStep(OnboardingStepEnum.TUTORIAL);
-            owner.setOnboardingDraft(null);
             ownerRepository.save(owner);
         }
         return status(owner);
@@ -85,7 +83,7 @@ public class WebOnboardingService {
         return status(owner);
     }
 
-    //---- A transaction registered from the PWA finishes the onboarding when the owner was on that step (bot: same rule).
+    //---- A transaction registered from the PWA finishes the onboarding when the owner was on that step.
     @Transactional
     public void transactionRegistered(Integer ownerId) {
         OwnerEntity owner = lockOwner(ownerId);
@@ -106,7 +104,7 @@ public class WebOnboardingService {
     static Step step(OnboardingStepEnum step) {
         return switch (step) {
             case LANGUAGE -> Step.LANGUAGE;
-            case ACCOUNT, ACCOUNT_CONFIRM, MORE_ACCOUNTS -> Step.ACCOUNTS;
+            case ACCOUNT -> Step.ACCOUNTS;
             case TUTORIAL -> Step.FIRST_TRANSACTION;
             case DONE -> Step.DONE;
         };
@@ -116,7 +114,6 @@ public class WebOnboardingService {
         if (owner.getOnboardingStep() == OnboardingStepEnum.DONE)
             return;
         owner.setOnboardingStep(OnboardingStepEnum.DONE);
-        owner.setOnboardingDraft(null);
         ownerRepository.save(owner);
         log.info("Onboarding finished on the web for owner {}", owner.getOwnerId());
     }

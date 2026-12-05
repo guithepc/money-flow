@@ -94,6 +94,7 @@ const UI = {
     you: (text: string) => `Você: “${text}”`,
     answerFailed: 'Não consegui responder agora.',
     notUnderstoodAgent: 'Não captei nada. Fale de novo, mais perto do microfone.',
+    interrupted: 'Registrei, mas não consegui terminar a resposta. Confira abaixo.',
     speakOn: 'Ler respostas em voz alta',
     speakOff: 'Parar de ler respostas em voz alta',
   },
@@ -141,6 +142,7 @@ const UI = {
     you: (text: string) => `You: “${text}”`,
     answerFailed: "Couldn't answer right now.",
     notUnderstoodAgent: "I didn't catch anything. Say it again, closer to the microphone.",
+    interrupted: "I registered it but couldn't finish the answer. Check below.",
     speakOn: 'Read answers aloud',
     speakOff: 'Stop reading answers aloud',
   },
@@ -207,7 +209,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
       const response = await call()
       const question = typed ?? response.transcription ?? ''
       setAgentResult({ question, response, undoneIds: [] })
-      if (response.status === 'ANSWERED') {
+      if (response.status === 'ANSWERED' || response.status === 'INTERRUPTED') {
         setHistory((current) => nextHistory(current, question, response.answer))
         if (typed) setText('')
         if (speakOn && response.answer) speak(response.answer, lang)
@@ -426,7 +428,11 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
                 <p className="font-mono text-xs text-fg-subtle">{ui.you(agentResult.question)}</p>
               )}
               <p className="mt-2 text-[15px] text-fg">
-                {agentResult.response.status === 'ANSWERED' ? agentResult.response.answer : ui.notUnderstoodAgent}
+                {agentResult.response.status === 'ANSWERED'
+                  ? agentResult.response.answer
+                  : agentResult.response.status === 'INTERRUPTED'
+                    ? ui.interrupted
+                    : ui.notUnderstoodAgent}
               </p>
             </div>
             {agentResult.response.transactions.map((tx) => {

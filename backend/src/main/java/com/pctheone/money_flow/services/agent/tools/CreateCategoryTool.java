@@ -35,6 +35,11 @@ public class CreateCategoryTool implements AgentTool {
     }
 
     @Override
+    public boolean writes() {
+        return true;
+    }
+
+    @Override
     public Map<String, Object> parameters() {
         return object(Map.of(
                 "name", string("Short category name, capitalized, in the owner's language"),
