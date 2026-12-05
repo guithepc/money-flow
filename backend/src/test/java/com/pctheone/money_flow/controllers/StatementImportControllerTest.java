@@ -1,5 +1,6 @@
 package com.pctheone.money_flow.controllers;
 
+import com.pctheone.money_flow.enums.OperationTypeEnum;
 import com.pctheone.money_flow.services.statementimport.StatementImportService;
 import com.pctheone.money_flow.services.statementimport.StatementParseException;
 import com.pctheone.money_flow.services.capture.VoiceUsageService;
@@ -8,7 +9,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -77,9 +80,25 @@ public class StatementImportControllerTest {
 
     @Test
     void answerRemembersByDefault() throws Exception {
-        mockMvc.perform(post("/api/imports/5/answers").contentType(MediaType.APPLICATION_JSON).content("{\"merchantKey\": \"PINGO DOCE\", \"categoryId\": 2}"))
+        mockMvc.perform(post("/api/imports/5/answers").contentType(MediaType.APPLICATION_JSON).content("{\"merchantKey\": \"PINGO DOCE\", \"operationType\": \"EXPENSE\", \"categoryId\": 2}"))
                 .andExpect(status().isOk());
-        Mockito.verify(service).answer(OWNER_ID, 5, "PINGO DOCE", 2, false, true);
+        Mockito.verify(service).answer(OWNER_ID, 5, "PINGO DOCE", OperationTypeEnum.EXPENSE, 2, false, true);
+    }
+
+    @Test
+    void answerWithoutDirectionIsRejected() throws Exception {
+        mockMvc.perform(post("/api/imports/5/answers").contentType(MediaType.APPLICATION_JSON).content("{\"merchantKey\": \"PINGO DOCE\", \"categoryId\": 2}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    //---- A foreign or wrong account is refused before the quota is spent.
+    @Test
+    void accountIsCheckedBeforeTheQuota() throws Exception {
+        Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(service).checkAccount(OWNER_ID, 99);
+
+        mockMvc.perform(multipart("/api/imports").file(new MockMultipartFile("file", "x.pdf", "application/pdf", "%PDF-1.7 fake statement".getBytes(StandardCharsets.US_ASCII))).param("accountId", "99"))
+                .andExpect(status().isForbidden());
+        Mockito.verify(usageService, Mockito.never()).consumeText(ArgumentMatchers.anyInt());
     }
 
     @Test

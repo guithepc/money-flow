@@ -303,8 +303,8 @@ export const importsApi = {
 
   get: (id: number) => get<StatementImport>(`/imports/${id}`),
 
-  /** Responde a pergunta de um comerciante; `remember` (padrão) grava a regra para os próximos extratos. */
-  answer: (id: number, answer: { merchantKey: string; categoryId?: number; skip?: boolean; remember?: boolean }) =>
+  /** Responde a pergunta de um comerciante num sentido (gasto ou entrada); `remember` (padrão) grava a regra. */
+  answer: (id: number, answer: { merchantKey: string; operationType: 'EXPENSE' | 'INCOME'; categoryId?: number; skip?: boolean; remember?: boolean }) =>
     post<StatementImport>(`/imports/${id}/answers`, answer),
 
   /** Corrige uma linha: outra categoria, ignorar, ou trazer de volta um duplicado/transferência (`include`). */

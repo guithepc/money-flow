@@ -18,6 +18,8 @@ public record StatementImportDTO(
         String reconciliation,
         BigDecimal openingBalance,
         BigDecimal closingBalance,
+        //---- Whether confirm may set the account balance from closingBalance (trusted source, no mismatch).
+        boolean canAlignBalance,
         LocalDate periodStart,
         LocalDate periodEnd,
         Summary summary,

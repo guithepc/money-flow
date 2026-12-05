@@ -6,6 +6,7 @@ import com.pctheone.money_flow.entities.OwnerEntity;
 import com.pctheone.money_flow.enums.CategoryTypeEnum;
 import com.pctheone.money_flow.enums.CurrencyEnum;
 import com.pctheone.money_flow.enums.OnboardingStepEnum;
+import com.pctheone.money_flow.enums.OperationTypeEnum;
 import com.pctheone.money_flow.repositories.AccountRepository;
 import com.pctheone.money_flow.repositories.CategoryRuleRepository;
 import com.pctheone.money_flow.repositories.OwnerRepository;
@@ -89,7 +90,7 @@ public class StatementImportIntegrationTest {
                 {"items": [{"key": "NETFLIX COM", "category": "Assinaturas", "confidence": 0.97},
                            {"key": "UBER", "category": "Transporte", "confidence": 0.92},
                            {"key": "MB WAY TRF JOAO S", "category": "Mercado", "confidence": 0.1},
-                           {"key": "PINGO DOCE", "category": "Mercado", "confidence": 0.6}]}"""));
+                           {"key": "PINGO DOCE", "category": "Mercado", "confidence": 0.9}]}"""));
 
         String month1 = revolut(new String[][]{
                 {"TOPUP", "0", "Top-Up by *1234", "1000.00"},
@@ -108,10 +109,13 @@ public class StatementImportIntegrationTest {
         Assertions.assertEquals(9, review.summary().total());
         Assertions.assertEquals(1, review.summary().transfers());
         Assertions.assertEquals(1, review.summary().duplicates());
-        Assertions.assertEquals(2, review.summary().categorized());
-        Assertions.assertEquals(5, review.summary().needsAnswer());
+        Assertions.assertEquals(3, review.summary().categorized());
+        Assertions.assertEquals(4, review.summary().needsAnswer());
+        //---- The voice entry ("mercado", 23.45 today) is the bank's Pingo Doce of today: same amount and category.
+        StatementImportDTO.Row duplicate = review.rows().stream().filter(r -> "DUPLICATE".equals(r.skipReason())).findFirst().orElseThrow();
+        Assertions.assertEquals(0, new BigDecimal("23.45").compareTo(duplicate.amount()));
         //---- Grouped by merchant, the most frequent first, with the model's unsure guess offered first.
-        Assertions.assertEquals(3, review.questions().size());
+        Assertions.assertEquals(2, review.questions().size());
         StatementImportDTO.Question joao = review.questions().getFirst();
         Assertions.assertEquals("MB WAY TRF JOAO S", joao.merchantKey());
         Assertions.assertEquals(3, joao.count());
@@ -122,16 +126,15 @@ public class StatementImportIntegrationTest {
         ResponseStatusException early = Assertions.assertThrows(ResponseStatusException.class, () -> service.confirm(owner, review.importId(), false, false));
         Assertions.assertEquals(HttpStatus.CONFLICT, early.getStatusCode());
 
-        service.answer(owner, review.importId(), "MB WAY TRF JOAO S", null, true, true);
-        service.answer(owner, review.importId(), "PINGO DOCE", mercado, false, true);
-        StatementImportDTO answered = service.answer(owner, review.importId(), "ACME SALARY", salario, false, true);
+        service.answer(owner, review.importId(), "MB WAY TRF JOAO S", OperationTypeEnum.EXPENSE, null, true, true);
+        StatementImportDTO answered = service.answer(owner, review.importId(), "ACME SALARY", OperationTypeEnum.INCOME, salario, false, true);
         Assertions.assertEquals(0, answered.summary().needsAnswer());
-        Assertions.assertEquals(3, ruleRepository.findByOwnerId(owner).size());
+        Assertions.assertEquals(2, ruleRepository.findByOwnerId(owner).size());
 
         StatementImportDTO.ConfirmResult result = service.confirm(owner, review.importId(), false, false);
         Assertions.assertEquals(4, result.imported());
-        Assertions.assertEquals(2, result.autoCategorized());
-        Assertions.assertEquals(2, result.userCategorized());
+        Assertions.assertEquals(3, result.autoCategorized());
+        Assertions.assertEquals(1, result.userCategorized());
         //---- 0 - 23.45 (voice) - 30 - 8.10 - 12.99 + 2000
         Assertions.assertEquals(0, new BigDecimal("1925.46").compareTo(result.newBalance()));
         Assertions.assertTrue(rowRepository.findByImportIdOrderByPositionAsc(review.importId()).isEmpty());
@@ -160,7 +163,7 @@ public class StatementImportIntegrationTest {
         Mockito.when(openAITextClient.complete(ArgumentMatchers.anyString(), ArgumentMatchers.anyString())).thenReturn(Optional.empty());
         String csv = revolut(new String[][]{{"CARD_PAYMENT", "-3", "Pingo Doce", "-30.00"}, {"CARD_PAYMENT", "-3", "Pingo Doce", "-30.00"}});
         StatementImportDTO first = service.upload(owner, account, csv.getBytes(StandardCharsets.UTF_8));
-        service.answer(owner, first.importId(), "PINGO DOCE", mercado, false, true);
+        service.answer(owner, first.importId(), "PINGO DOCE", OperationTypeEnum.EXPENSE, mercado, false, true);
         service.confirm(owner, first.importId(), false, false);
 
         StatementImportDTO again = service.upload(owner, account, csv.getBytes(StandardCharsets.UTF_8));
@@ -180,13 +183,14 @@ public class StatementImportIntegrationTest {
         StatementImportDTO edited = service.editRow(owner, review.importId(), rowId, mercado, false, false, true);
 
         Assertions.assertEquals("USER", edited.rows().getFirst().categorySource());
-        Assertions.assertEquals(mercado, ruleRepository.findByOwnerIdAndMerchantKey(owner, "UBER EATS").orElseThrow().getCategoryId());
+        Assertions.assertEquals(mercado, ruleRepository.findByOwnerIdAndMerchantKeyAndOperationType(owner, "UBER EATS", OperationTypeEnum.EXPENSE).orElseThrow().getCategoryId());
         Assertions.assertEquals(1, service.confirm(owner, review.importId(), false, false).corrected());
     }
 
-    //---- A PDF/photo whose totals don't add up: warned, imported only when the user insists; the balance can follow the statement.
+    //---- A PDF/photo whose totals don't add up: warned, imported only when the user insists, and its closing balance
+    //---- is never used to set the account balance.
     @Test
-    void mismatchNeedsExplicitConsentAndBalanceCanBeAligned() throws Exception {
+    void mismatchNeedsExplicitConsentAndNeverAlignsTheBalance() throws Exception {
         Mockito.when(openAITextClient.complete(ArgumentMatchers.anyString(), ArgumentMatchers.anyString())).thenReturn(Optional.empty());
         byte[] pdf = "%PDF-1.7 fake statement".getBytes(StandardCharsets.US_ASCII);
         Mockito.when(aiStatementReader.read(pdf, AiStatementReader.Kind.PDF)).thenReturn(new ParsedStatement(StatementFormat.PDF,
@@ -196,14 +200,68 @@ public class StatementImportIntegrationTest {
         StatementImportDTO review = service.upload(owner, account, pdf);
         Assertions.assertEquals("PDF", review.format());
         Assertions.assertEquals("MISMATCH", review.reconciliation());
-        service.answer(owner, review.importId(), review.questions().getFirst().merchantKey(), mercado, false, false);
+        Assertions.assertFalse(review.canAlignBalance());
+        service.answer(owner, review.importId(), review.questions().getFirst().merchantKey(), OperationTypeEnum.EXPENSE, mercado, false, false);
         Assertions.assertTrue(ruleRepository.findByOwnerId(owner).isEmpty());
 
         Assertions.assertEquals(HttpStatus.CONFLICT, Assertions.assertThrows(ResponseStatusException.class,
-                () -> service.confirm(owner, review.importId(), false, true)).getStatusCode());
-        StatementImportDTO.ConfirmResult result = service.confirm(owner, review.importId(), true, true);
+                () -> service.confirm(owner, review.importId(), false, false)).getStatusCode());
+        Assertions.assertEquals(HttpStatus.CONFLICT, Assertions.assertThrows(ResponseStatusException.class,
+                () -> service.confirm(owner, review.importId(), true, true)).getStatusCode());
+        StatementImportDTO.ConfirmResult result = service.confirm(owner, review.importId(), true, false);
 
-        Assertions.assertEquals(0, new BigDecimal("250.00").compareTo(result.newBalance()));
+        Assertions.assertEquals(0, new BigDecimal("-700.00").compareTo(result.newBalance()));
+    }
+
+    //---- Aligning to last month's closing balance keeps what was typed after the statement ended.
+    @Test
+    void alignedBalanceKeepsWhatMovedAfterTheStatement() throws Exception {
+        Mockito.when(openAITextClient.complete(ArgumentMatchers.anyString(), ArgumentMatchers.anyString())).thenReturn(Optional.empty());
+        //---- Typed today (after the statement, which ends 10 days ago).
+        transactionsService.registerExpense(owner, "Transporte", account, "20", "uber hoje");
+        //---- Running balance from 0: closing 970.00.
+        String csv = revolut(new String[][]{{"TRANSFER", "-12", "ACME LDA SALARY", "1000.00"}, {"CARD_PAYMENT", "-10", "Pingo Doce", "-30.00"}});
+        StatementImportDTO review = service.upload(owner, account, csv.getBytes(StandardCharsets.UTF_8));
+        Assertions.assertTrue(review.canAlignBalance());
+        service.answer(owner, review.importId(), "ACME SALARY", OperationTypeEnum.INCOME, salario, false, true);
+        service.answer(owner, review.importId(), "PINGO DOCE", OperationTypeEnum.EXPENSE, mercado, false, true);
+
+        StatementImportDTO.ConfirmResult result = service.confirm(owner, review.importId(), false, true);
+
+        //---- 970 at the end of the statement, then -20 typed today.
+        Assertions.assertEquals(0, new BigDecimal("950.00").compareTo(result.newBalance()));
+    }
+
+    //---- A purchase and a refund from the same merchant are separate questions: skipping one leaves the other.
+    @Test
+    void answersAndRulesArePerDirection() throws Exception {
+        Mockito.when(openAITextClient.complete(ArgumentMatchers.anyString(), ArgumentMatchers.anyString())).thenReturn(Optional.empty());
+        String csv = revolut(new String[][]{{"CARD_PAYMENT", "-3", "Amazon", "-50.00"}, {"REFUND", "-1", "Amazon", "50.00"}});
+        StatementImportDTO review = service.upload(owner, account, csv.getBytes(StandardCharsets.UTF_8));
+        Assertions.assertEquals(2, review.questions().size());
+
+        StatementImportDTO afterSkip = service.answer(owner, review.importId(), "AMAZON", OperationTypeEnum.INCOME, null, true, true);
+
+        Assertions.assertEquals(1, afterSkip.summary().needsAnswer());
+        Assertions.assertEquals(OperationTypeEnum.EXPENSE, afterSkip.questions().getFirst().operationType());
+        Assertions.assertTrue(ruleRepository.findByOwnerIdAndMerchantKeyAndOperationType(owner, "AMAZON", OperationTypeEnum.EXPENSE).isEmpty());
+        Assertions.assertNull(ruleRepository.findByOwnerIdAndMerchantKeyAndOperationType(owner, "AMAZON", OperationTypeEnum.INCOME).orElseThrow().getCategoryId());
+        //---- An income category can't answer the expense question.
+        Assertions.assertEquals(HttpStatus.BAD_REQUEST, Assertions.assertThrows(ResponseStatusException.class,
+                () -> service.answer(owner, review.importId(), "AMAZON", OperationTypeEnum.EXPENSE, salario, false, true)).getStatusCode());
+    }
+
+    //---- Same amount and day as a voice entry of another category: not hidden as a duplicate.
+    @Test
+    void sameAmountOfAnotherCategoryIsNotADuplicate() throws Exception {
+        transactionsService.registerExpense(owner, "Transporte", account, "5", "metro");
+        Mockito.when(openAITextClient.complete(ArgumentMatchers.anyString(), ArgumentMatchers.anyString())).thenReturn(Optional.of(
+                "{\"items\": [{\"key\": \"PINGO DOCE\", \"category\": \"Mercado\", \"confidence\": 0.95}]}"));
+
+        StatementImportDTO review = service.upload(owner, account, revolut(new String[][]{{"CARD_PAYMENT", "0", "Pingo Doce", "-5.00"}}).getBytes(StandardCharsets.UTF_8));
+
+        Assertions.assertEquals(0, review.summary().duplicates());
+        Assertions.assertEquals(1, review.summary().toImport());
     }
 
     @Test

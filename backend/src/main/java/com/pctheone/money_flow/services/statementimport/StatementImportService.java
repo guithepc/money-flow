@@ -99,6 +99,12 @@ public class StatementImportService {
         return AiStatementReader.kindOf(bytes).isPresent();
     }
 
+    //---- Called before the quota is spent: a wrong or foreign account must not cost a model call.
+    @Transactional(readOnly = true)
+    public void checkAccount(Integer ownerId, Integer accountId) {
+        ownedAccount(accountId, ownerId);
+    }
+
     @Transactional
     public StatementImportDTO upload(Integer ownerId, Integer accountId, byte[] bytes) throws IOException {
         AccountEntity account = ownedAccount(accountId, ownerId);
@@ -148,8 +154,11 @@ public class StatementImportService {
             rows.add(row);
         }
 
-        markDuplicates(rows, ownerId, accountId);
+        List<TransactionsEntity> existing = existingAround(rows, ownerId, accountId);
+        Set<Integer> matched = new HashSet<>();
+        markDuplicates(rows, existing, matched);
         applyCategories(rows, ownerId);
+        markTypedDuplicates(rows, existing, matched);
         rowRepository.saveAll(rows);
         log.info("Statement import {} created for owner {}: {} lines, format {}, reconciliation {}.",
                 statementImport.getImportId(), ownerId, rows.size(), statement.format(), statement.reconciliation());
@@ -162,32 +171,30 @@ public class StatementImportService {
         return view(statementImport, accountOf(statementImport), rowRepository.findByImportIdOrderByPositionAsc(importId), ownerId);
     }
 
-    //---- The answer to a grouped question: every line of that merchant gets the category (or is skipped).
-    //---- remember: learn it as a rule for the next statements.
+    //---- The answer to a grouped question: every open line of that merchant and direction gets the category (or is
+    //---- skipped). Lines already categorized, skipped or found duplicate keep their state. remember: learn a rule.
     @Transactional
-    public StatementImportDTO answer(Integer ownerId, Integer importId, String merchantKey, Integer categoryId, boolean skip, boolean remember) {
+    public StatementImportDTO answer(Integer ownerId, Integer importId, String merchantKey, OperationTypeEnum operationType, Integer categoryId, boolean skip, boolean remember) {
         StatementImportEntity statementImport = pendingImport(importId, ownerId);
+        if (operationType != OperationTypeEnum.EXPENSE && operationType != OperationTypeEnum.INCOME)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "operationType must be EXPENSE or INCOME");
         List<StatementImportRowEntity> rows = rowRepository.findByImportIdAndMerchantKey(importId, merchantKey).stream()
-                .filter(r -> r.getSkipReason() != SkipReason.DUPLICATE)
+                .filter(r -> r.getOperationType() == operationType && r.needsAnswer())
                 .toList();
         if (rows.isEmpty())
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No lines for this merchant in the import");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No open lines for this merchant in the import");
         CategoryDTO category = skip ? null : ownedCategory(categoryId, ownerId);
-        int applied = 0;
-        for (StatementImportRowEntity row : rows) {
-            if (skip) {
-                skip(row);
-                applied++;
-            } else if (StatementCategorizer.fits(category, row.getOperationType())) {
-                setCategory(statementImport, row, category.getCategoryId());
-                applied++;
-            }
-        }
-        if (applied == 0)
+        if (category != null && !StatementCategorizer.fits(category, operationType))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Category type doesn't match these lines");
+        for (StatementImportRowEntity row : rows) {
+            if (skip)
+                skip(row);
+            else
+                setCategory(statementImport, row, category.getCategoryId());
+        }
         rowRepository.saveAll(rows);
         if (remember)
-            learn(ownerId, merchantKey, skip ? null : category.getCategoryId());
+            learn(ownerId, merchantKey, operationType, skip ? null : category.getCategoryId());
         return get(ownerId, importId);
     }
 
@@ -210,7 +217,7 @@ public class StatementImportService {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Category type doesn't match this line");
                 setCategory(statementImport, row, categoryId);
                 if (remember)
-                    learn(ownerId, row.getMerchantKey(), categoryId);
+                    learn(ownerId, row.getMerchantKey(), row.getOperationType(), categoryId);
             }
         }
         rowRepository.save(row);
@@ -229,6 +236,8 @@ public class StatementImportService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, open + " lines still need a category");
         if ("MISMATCH".equals(statementImport.getReconciliation()) && !acceptMismatch)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The statement balance doesn't add up: review it or confirm anyway");
+        if (alignBalance && !canAlignBalance(statementImport))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This statement's closing balance can't be trusted to set the account balance");
 
         AccountEntity account = accountOf(statementImport);
         Integer accountId = account.getAccountId();
@@ -256,8 +265,12 @@ public class StatementImportService {
         if (delta.signum() != 0)
             accountRepository.incrementBalance(accountId, delta);
         //---- When the user set the opening balance by hand, the sum drifts from the bank: align with the statement.
-        if (alignBalance && statementImport.getClosingBalance() != null)
-            accountRepository.incrementBalance(accountId, statementImport.getClosingBalance().subtract(currentBalance(accountId)));
+        //---- The closing balance is the balance at the end of the statement period, so what the account moved after
+        //---- that (typed this week while importing last month) is added on top instead of being wiped out.
+        if (alignBalance) {
+            BigDecimal target = statementImport.getClosingBalance().add(movedAfter(ownerId, accountId, statementImport.getPeriodEnd()));
+            accountRepository.incrementBalance(accountId, target.subtract(currentBalance(accountId)));
+        }
 
         statementImport.setImportedRows(imported);
         statementImport.setAutoCategorized(auto);
@@ -270,6 +283,36 @@ public class StatementImportService {
         log.info("Statement import {} confirmed for owner {}: {} imported, {} automatic, {} answered, {} corrected.",
                 importId, ownerId, imported, auto, user, statementImport.getCorrected());
         return new StatementImportDTO.ConfirmResult(imported, auto, user, statementImport.getCorrected(), currentBalance(accountId), account.getCurrency());
+    }
+
+    //---- Only a closing balance the app can trust: a deterministic file (OFX, CSV), or a PDF/photo whose lines the
+    //---- statement's own balances confirmed. Never after a mismatch, and never from what the model alone read.
+    static boolean canAlignBalance(StatementImportEntity statementImport) {
+        if (statementImport.getClosingBalance() == null || statementImport.getPeriodEnd() == null)
+            return false;
+        String reconciliation = statementImport.getReconciliation();
+        if ("MISMATCH".equals(reconciliation))
+            return false;
+        boolean readByModel = StatementFormat.PDF.name().equals(statementImport.getFormat()) || StatementFormat.IMAGE.name().equals(statementImport.getFormat());
+        return !readByModel || "OK".equals(reconciliation);
+    }
+
+    //---- Signed sum of the account's transactions dated after the statement: income minus expenses.
+    private BigDecimal movedAfter(Integer ownerId, Integer accountId, LocalDate periodEnd) {
+        List<Object[]> sums = entityManager.createQuery(
+                        "SELECT t.operationType, COALESCE(SUM(t.amount), 0) FROM TransactionsEntity t " +
+                                "WHERE t.owner.ownerId = :ownerId AND t.account.accountId = :accountId AND t.timestamp > :periodEnd " +
+                                "GROUP BY t.operationType", Object[].class)
+                .setParameter("ownerId", ownerId).setParameter("accountId", accountId).setParameter("periodEnd", periodEnd)
+                .getResultList();
+        BigDecimal moved = BigDecimal.ZERO;
+        for (Object[] sum : sums) {
+            if (sum[0] == OperationTypeEnum.INCOME)
+                moved = moved.add((BigDecimal) sum[1]);
+            else if (sum[0] == OperationTypeEnum.EXPENSE)
+                moved = moved.subtract((BigDecimal) sum[1]);
+        }
+        return moved;
     }
 
     @Transactional
@@ -290,61 +333,68 @@ public class StatementImportService {
             log.info("Deleted {} abandoned statement imports.", deleted);
     }
 
-    //---- A line that already exists (typed by voice or a previous import): same direction and amount, within
-    //---- DUPLICATE_DAYS, and a similar description or the same category. Each existing transaction matches once.
-    void markDuplicates(List<StatementImportRowEntity> rows, Integer ownerId, Integer accountId) {
+    //---- The account's transactions around the statement period: what a line could be a duplicate of.
+    private List<TransactionsEntity> existingAround(List<StatementImportRowEntity> rows, Integer ownerId, Integer accountId) {
         if (rows.isEmpty())
-            return;
+            return List.of();
         LocalDate from = rows.stream().map(StatementImportRowEntity::getBookedOn).min(Comparator.naturalOrder()).get().minusDays(DUPLICATE_DAYS);
         LocalDate to = rows.stream().map(StatementImportRowEntity::getBookedOn).max(Comparator.naturalOrder()).get().plusDays(DUPLICATE_DAYS);
-        List<TransactionsEntity> existing = entityManager.createQuery(
+        return entityManager.createQuery(
                         "SELECT t FROM TransactionsEntity t WHERE t.owner.ownerId = :ownerId AND t.account.accountId = :accountId " +
                                 "AND t.timestamp BETWEEN :from AND :to", TransactionsEntity.class)
                 .setParameter("ownerId", ownerId).setParameter("accountId", accountId)
                 .setParameter("from", from).setParameter("to", to)
                 .getResultList();
-        Set<Integer> used = new HashSet<>();
+    }
+
+    //---- A line that already exists (a previous import, or typed with the bank's wording): same direction and
+    //---- amount, within DUPLICATE_DAYS, and the same or a similar description. Each existing transaction matches once.
+    void markDuplicates(List<StatementImportRowEntity> rows, List<TransactionsEntity> existing, Set<Integer> matched) {
         //---- Exact matches first, so a near match can't take the transaction an exact one needs.
         for (boolean exactPass : new boolean[]{true, false}) {
             for (StatementImportRowEntity row : rows) {
                 if (row.getSkipReason() == SkipReason.DUPLICATE)
                     continue;
-                existing.stream()
-                        .filter(t -> !used.contains(t.getTransactionsId()))
-                        .filter(t -> t.getOperationType() == row.getOperationType() && t.getAmount().compareTo(row.getAmount()) == 0)
-                        .filter(t -> Math.abs(ChronoUnit.DAYS.between(t.getTimestamp(), row.getBookedOn())) <= (exactPass ? 0 : DUPLICATE_DAYS))
+                candidates(row, existing, exactPass ? 0 : DUPLICATE_DAYS, matched).stream()
                         .filter(t -> exactPass
                                 ? DescriptionNormalizer.normalize(t.getDescription()).equals(row.getMerchantKey())
                                 : DescriptionNormalizer.similarity(t.getDescription(), row.getDescription()) >= DUPLICATE_MIN_SIMILARITY)
                         .min(Comparator.comparingLong(t -> Math.abs(ChronoUnit.DAYS.between(t.getTimestamp(), row.getBookedOn()))))
-                        .ifPresent(t -> {
-                            used.add(t.getTransactionsId());
-                            row.setAction(Action.SKIP);
-                            row.setSkipReason(SkipReason.DUPLICATE);
-                            row.setDuplicateOf(t.getTransactionsId());
-                            row.setCategoryId(t.getCategory().getCategoryId());
-                        });
+                        .ifPresent(t -> markDuplicate(row, t, matched));
             }
         }
-        //---- Voice entries rarely share words with bank text ("mercado" vs "PINGO DOCE LISBOA"): a lone transaction
-        //---- with the same amount within the window, typed by the user, is still most likely the same purchase.
+    }
+
+    //---- What was said by voice rarely shares words with the bank text ("mercado" vs "PINGO DOCE LISBOA"). Once the
+    //---- line has a category, a single unmatched transaction with the same amount, direction and category within
+    //---- the window is most likely the same purchase. Lines without a category are never hidden this way.
+    void markTypedDuplicates(List<StatementImportRowEntity> rows, List<TransactionsEntity> existing, Set<Integer> matched) {
         for (StatementImportRowEntity row : rows) {
-            if (row.getSkipReason() == SkipReason.DUPLICATE)
+            if (row.getAction() != Action.IMPORT || row.getCategoryId() == null)
                 continue;
-            List<TransactionsEntity> candidates = existing.stream()
-                    .filter(t -> !used.contains(t.getTransactionsId()))
-                    .filter(t -> t.getOperationType() == row.getOperationType() && t.getAmount().compareTo(row.getAmount()) == 0)
-                    .filter(t -> Math.abs(ChronoUnit.DAYS.between(t.getTimestamp(), row.getBookedOn())) <= DUPLICATE_DAYS)
+            List<TransactionsEntity> sameCategory = candidates(row, existing, DUPLICATE_DAYS, matched).stream()
+                    .filter(t -> t.getCategory().getCategoryId().equals(row.getCategoryId()))
                     .toList();
-            if (candidates.size() == 1) {
-                TransactionsEntity t = candidates.getFirst();
-                used.add(t.getTransactionsId());
-                row.setAction(Action.SKIP);
-                row.setSkipReason(SkipReason.DUPLICATE);
-                row.setDuplicateOf(t.getTransactionsId());
-                row.setCategoryId(t.getCategory().getCategoryId());
-            }
+            if (sameCategory.size() == 1)
+                markDuplicate(row, sameCategory.getFirst(), matched);
         }
+    }
+
+    private static List<TransactionsEntity> candidates(StatementImportRowEntity row, List<TransactionsEntity> existing, int days, Set<Integer> matched) {
+        return existing.stream()
+                .filter(t -> !matched.contains(t.getTransactionsId()))
+                .filter(t -> t.getOperationType() == row.getOperationType() && t.getAmount().compareTo(row.getAmount()) == 0)
+                .filter(t -> Math.abs(ChronoUnit.DAYS.between(t.getTimestamp(), row.getBookedOn())) <= days)
+                .toList();
+    }
+
+    private static void markDuplicate(StatementImportRowEntity row, TransactionsEntity t, Set<Integer> matched) {
+        matched.add(t.getTransactionsId());
+        row.setAction(Action.SKIP);
+        row.setSkipReason(SkipReason.DUPLICATE);
+        row.setDuplicateOf(t.getTransactionsId());
+        row.setCategoryId(t.getCategory().getCategoryId());
+        row.setCategorySource(null);
     }
 
     private void applyCategories(List<StatementImportRowEntity> rows, Integer ownerId) {
@@ -405,12 +455,13 @@ public class StatementImportService {
         }
     }
 
-    private void learn(Integer ownerId, String merchantKey, Integer categoryId) {
+    private void learn(Integer ownerId, String merchantKey, OperationTypeEnum operationType, Integer categoryId) {
         LocalDateTime now = LocalDateTime.now(clock);
-        CategoryRuleEntity rule = ruleRepository.findByOwnerIdAndMerchantKey(ownerId, merchantKey).orElseGet(() -> {
+        CategoryRuleEntity rule = ruleRepository.findByOwnerIdAndMerchantKeyAndOperationType(ownerId, merchantKey, operationType).orElseGet(() -> {
             CategoryRuleEntity created = new CategoryRuleEntity();
             created.setOwnerId(ownerId);
             created.setMerchantKey(merchantKey);
+            created.setOperationType(operationType);
             created.setCreatedAt(now);
             return created;
         });
@@ -441,7 +492,7 @@ public class StatementImportService {
                 r.getAmount(), r.getOperationType(), r.getAction().name(), r.getSkipReason() == null ? null : r.getSkipReason().name(), r.getCategoryId(),
                 r.getCategorySource() == null ? null : r.getCategorySource().name(), r.getSuggestedCategoryId(), r.getDuplicateOf())).toList();
         return new StatementImportDTO(statementImport.getImportId(), account.getAccountId(), account.getDescription(), account.getCurrency(), statementImport.getFormat(),
-                statementImport.getStatus().name(), statementImport.getReconciliation(), statementImport.getOpeningBalance(), statementImport.getClosingBalance(),
+                statementImport.getStatus().name(), statementImport.getReconciliation(), statementImport.getOpeningBalance(), statementImport.getClosingBalance(), canAlignBalance(statementImport),
                 statementImport.getPeriodStart(), statementImport.getPeriodEnd(), summary, questions(rows, ownerId), rowViews);
     }
 

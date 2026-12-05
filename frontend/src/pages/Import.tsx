@@ -85,7 +85,7 @@ export function Import() {
   }
 
   const answer = (q: StatementImportQuestion, categoryId?: number) =>
-    review && run(() => importsApi.answer(review.importId, { merchantKey: q.merchantKey, categoryId, skip: categoryId === undefined, remember }))
+    review && run(() => importsApi.answer(review.importId, { merchantKey: q.merchantKey, operationType: q.operationType, categoryId, skip: categoryId === undefined, remember }))
 
   const editRow = (row: StatementImportRow, edit: { categoryId?: number; skip?: boolean; include?: boolean }) =>
     review && run(() => importsApi.editRow(review.importId, row.rowId, { ...edit, remember }))
@@ -273,7 +273,7 @@ export function Import() {
           </section>
 
           <section className="flex flex-col gap-3 border border-edge bg-surface p-6">
-            {review.closingBalance !== null && (
+            {review.canAlignBalance && review.closingBalance !== null && (
               <label className="flex items-center gap-2 text-sm text-fg-muted">
                 <input type="checkbox" checked={alignBalance} onChange={(e) => setAlignBalance(e.target.checked)} />
                 {t.align(formatCurrency(review.closingBalance, review.currency))}

@@ -43,7 +43,8 @@ public class StatementCategorizerTest {
 
     @Test
     void layersGoRulesThenHistoryThenLlm() {
-        Mockito.when(rules.findByOwnerId(7)).thenReturn(List.of(rule("PINGO DOCE", MERCADO), rule("MB WAY TRF ANA", null)));
+        //---- The INCOME rule for NETFLIX must not touch the expense line.
+        Mockito.when(rules.findByOwnerId(7)).thenReturn(List.of(rule("PINGO DOCE", MERCADO), rule("MB WAY TRF ANA", null), rule("NETFLIX", null, OperationTypeEnum.INCOME)));
         Mockito.when(llm.complete(ArgumentMatchers.anyString(), ArgumentMatchers.anyString())).thenReturn(Optional.of("""
                 {"items": [{"key": "NETFLIX", "category": "lazer", "confidence": 0.95},
                            {"key": "MB WAY TRF JOAO S", "category": "Lazer", "confidence": 0.2},
@@ -102,7 +103,12 @@ public class StatementCategorizerTest {
     }
 
     private static CategoryRuleEntity rule(String key, Integer categoryId) {
+        return rule(key, categoryId, OperationTypeEnum.EXPENSE);
+    }
+
+    private static CategoryRuleEntity rule(String key, Integer categoryId, OperationTypeEnum type) {
         CategoryRuleEntity rule = new CategoryRuleEntity();
+        rule.setOperationType(type);
         rule.setMerchantKey(key);
         rule.setCategoryId(categoryId);
         return rule;

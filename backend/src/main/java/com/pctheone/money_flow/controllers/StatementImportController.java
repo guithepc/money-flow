@@ -1,6 +1,7 @@
 package com.pctheone.money_flow.controllers;
 
 import com.pctheone.money_flow.dto.StatementImportDTO;
+import com.pctheone.money_flow.enums.OperationTypeEnum;
 import com.pctheone.money_flow.services.statementimport.StatementImportService;
 import com.pctheone.money_flow.services.statementimport.StatementParseException;
 import com.pctheone.money_flow.services.capture.VoiceUsageService;
@@ -25,7 +26,7 @@ public class StatementImportController {
 
     private static final Logger log = LoggerFactory.getLogger(StatementImportController.class);
 
-    public record AnswerRequest(String merchantKey, Integer categoryId, Boolean skip, Boolean remember) {}
+    public record AnswerRequest(String merchantKey, OperationTypeEnum operationType, Integer categoryId, Boolean skip, Boolean remember) {}
 
     public record RowEditRequest(Integer categoryId, Boolean skip, Boolean include, Boolean remember) {}
 
@@ -43,7 +44,9 @@ public class StatementImportController {
         byte[] bytes = file.getBytes();
         //---- File name and content are never logged: they identify the bank and the person.
         log.info("Statement upload from owner {} ({} bytes).", ownerId, bytes.length);
-        //---- PDF and photos are read by the model: they share the daily quota of typed captures.
+        //---- PDF and photos are read by the model: they share the daily quota of typed captures. The account is
+        //---- checked first so a wrong one doesn't spend it.
+        statementImportService.checkAccount(ownerId, accountId);
         if (StatementImportService.needsModel(bytes) && !voiceUsageService.consumeText(ownerId).allowed())
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", "LIMIT_REACHED"));
         try {
@@ -63,9 +66,9 @@ public class StatementImportController {
 
     @PostMapping("/{importId}/answers")
     public StatementImportDTO answer(@PathVariable Integer importId, @RequestBody AnswerRequest request) {
-        if (request == null || request.merchantKey() == null || request.merchantKey().isBlank())
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "merchantKey is required");
-        return statementImportService.answer(ownerId(), importId, request.merchantKey(), request.categoryId(),
+        if (request == null || request.merchantKey() == null || request.merchantKey().isBlank() || request.operationType() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "merchantKey and operationType are required");
+        return statementImportService.answer(ownerId(), importId, request.merchantKey(), request.operationType(), request.categoryId(),
                 Boolean.TRUE.equals(request.skip()), !Boolean.FALSE.equals(request.remember()));
     }
 

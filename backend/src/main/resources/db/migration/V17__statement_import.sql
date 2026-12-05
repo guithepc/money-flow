@@ -49,12 +49,14 @@ CREATE TABLE statement_import_row (
 CREATE INDEX statement_import_row_import_idx ON statement_import_row (import_id, position);
 
 -- What the user taught: "PINGO DOCE" -> Mercado. category_id NULL = always skip (transfer between own accounts).
+-- Per direction: a purchase and its refund from the same merchant are answered separately.
 CREATE TABLE category_rule (
-    rule_id       SERIAL PRIMARY KEY,
-    owner_id      INT NOT NULL REFERENCES owner(owner_id) ON DELETE CASCADE,
-    merchant_key  VARCHAR(255) NOT NULL,
-    category_id   INT REFERENCES category(category_id) ON DELETE CASCADE,
-    created_at    TIMESTAMP NOT NULL DEFAULT now(),
-    updated_at    TIMESTAMP NOT NULL DEFAULT now(),
-    CONSTRAINT category_rule_owner_key UNIQUE (owner_id, merchant_key)
+    rule_id         SERIAL PRIMARY KEY,
+    owner_id        INT NOT NULL REFERENCES owner(owner_id) ON DELETE CASCADE,
+    merchant_key    VARCHAR(255) NOT NULL,
+    operation_type  VARCHAR(16) NOT NULL CHECK (operation_type IN ('EXPENSE', 'INCOME')),
+    category_id     INT REFERENCES category(category_id) ON DELETE CASCADE,
+    created_at      TIMESTAMP NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMP NOT NULL DEFAULT now(),
+    CONSTRAINT category_rule_owner_key UNIQUE (owner_id, merchant_key, operation_type)
 );

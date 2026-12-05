@@ -220,6 +220,8 @@ export interface StatementImport {
   reconciliation: 'OK' | 'MISMATCH' | 'UNAVAILABLE'
   openingBalance: number | null
   closingBalance: number | null
+  /** O saldo final é confiável para ajustar o saldo da conta (OFX/CSV, ou PDF/foto conferido; nunca com saldo divergente). */
+  canAlignBalance: boolean
   periodStart: string | null
   periodEnd: string | null
   summary: {

@@ -89,7 +89,7 @@ public class StatementCategorizer {
         List<Candidate> forLlm = new ArrayList<>();
 
         for (Candidate candidate : unique.values()) {
-            Optional<CategoryRuleEntity> rule = matchRule(rules, candidate.merchantKey());
+            Optional<CategoryRuleEntity> rule = matchRule(rules, candidate.merchantKey(), candidate.type());
             if (rule.isPresent()) {
                 Integer categoryId = rule.get().getCategoryId();
                 if (categoryId == null) {
@@ -118,10 +118,12 @@ public class StatementCategorizer {
         return result;
     }
 
-    //---- Exact key first, then the longest rule that is a whole-word prefix ("PINGO DOCE" covers "PINGO DOCE LISBOA").
-    static Optional<CategoryRuleEntity> matchRule(List<CategoryRuleEntity> rules, String merchantKey) {
+    //---- Only rules of the line's direction. Exact key first, then the longest rule that is a whole-word prefix ("PINGO DOCE" covers "PINGO DOCE LISBOA").
+    static Optional<CategoryRuleEntity> matchRule(List<CategoryRuleEntity> rules, String merchantKey, OperationTypeEnum type) {
         CategoryRuleEntity best = null;
         for (CategoryRuleEntity rule : rules) {
+            if (rule.getOperationType() != type)
+                continue;
             String key = rule.getMerchantKey();
             if (key.equals(merchantKey))
                 return Optional.of(rule);

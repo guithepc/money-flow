@@ -11,7 +11,7 @@ const categories: Category[] = [
 function review(partial: Partial<StatementImport> = {}, summary: Partial<StatementImport['summary']> = {}): StatementImport {
   return {
     importId: 1, accountId: 1, accountName: 'Revolut', currency: 'EUR', format: 'REVOLUT_CSV', status: 'PENDING', reconciliation: 'OK',
-    openingBalance: null, closingBalance: null, periodStart: null, periodEnd: null, questions: [], rows: [],
+    openingBalance: null, closingBalance: null, canAlignBalance: false, periodStart: null, periodEnd: null, questions: [], rows: [],
     summary: { total: 3, toImport: 3, categorized: 3, needsAnswer: 0, duplicates: 0, transfers: 0, ignored: 0, skippedOtherCurrency: 0, ...summary },
     ...partial,
   }
