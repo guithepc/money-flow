@@ -44,6 +44,10 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addMapping("/api/capture/**")
                 .allowedOrigins(allowedOrigins)
                 .allowedMethods("POST");
+        //---- Voice agent (PCT-116): a question or a statement, typed (JSON) or spoken (multipart).
+        registry.addMapping("/api/agent/**")
+                .allowedOrigins(allowedOrigins)
+                .allowedMethods("POST");
         //---- Admin volumetry dashboard (read-only, gated by app.admin-owner-ids in the controller).
         registry.addMapping("/api/admin/**")
                 .allowedOrigins(allowedOrigins)

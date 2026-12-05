@@ -1,5 +1,7 @@
 import type {
   AdminFunnel,
+  AgentResponse,
+  AgentTurn,
   AdminMetrics,
   Account,
   Currency,
@@ -266,6 +268,30 @@ export const captureApi = {
     const form = new FormData()
     form.append('audio', audio, audioFileName(audio.type))
     return request<CaptureResponse>('POST', '/capture/voice', { form })
+  },
+}
+
+/** Contexto que acompanha cada pergunta ao agente: conversa recente, data do celular e idioma. */
+export interface AgentAskContext {
+  history: AgentTurn[]
+  today: string
+  language: 'pt' | 'en'
+}
+
+/**
+ * Agente por voz (PCT-116): pergunta ou frase de gasto, digitada ou falada. Mesmos limites diários da captura;
+ * acima do limite o backend responde 429.
+ */
+export const agentApi = {
+  text: (text: string, context: AgentAskContext) => post<AgentResponse>('/agent/text', { text, ...context }),
+
+  voice: (audio: Blob, context: AgentAskContext) => {
+    const form = new FormData()
+    form.append('audio', audio, audioFileName(audio.type))
+    form.append('history', JSON.stringify(context.history))
+    form.append('today', context.today)
+    form.append('language', context.language)
+    return request<AgentResponse>('POST', '/agent/voice', { form })
   },
 }
 
