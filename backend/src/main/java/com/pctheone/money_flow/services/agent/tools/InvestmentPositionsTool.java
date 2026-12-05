@@ -30,7 +30,9 @@ public class InvestmentPositionsTool implements AgentTool {
     @Override
     public String description() {
         return "The owner's investment positions (e.g. Bitcoin, CDI): quantity, amount invested, current value in BRL "
-                + "(and EUR when available), profit and when the price was taken.";
+                + "(and EUR when available), profit since the first purchase and when the price was taken (Lisbon time). "
+                + "Values are before income tax. A null value means there is no quote or exchange rate yet; "
+                + "priced_at null means it was never priced. Returns by month or year are not available.";
     }
 
     @Override
