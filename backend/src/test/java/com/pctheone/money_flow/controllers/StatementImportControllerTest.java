@@ -2,7 +2,7 @@ package com.pctheone.money_flow.controllers;
 
 import com.pctheone.money_flow.services.statementimport.StatementImportService;
 import com.pctheone.money_flow.services.statementimport.StatementParseException;
-import com.pctheone.money_flow.services.telegram.VoiceUsageService;
+import com.pctheone.money_flow.services.capture.VoiceUsageService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

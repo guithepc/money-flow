@@ -32,7 +32,7 @@ const TERMS: Record<LegalLang, LegalDocument> = {
       {
         title: 'O que é o Money Flow',
         blocks: [
-          'O Money Flow é um serviço pessoal de controle financeiro. Você cadastra suas contas, saldos, categorias e transações pelo painel web ou por um bot do Telegram, por texto ou mensagem de voz, e acompanha tudo em gráficos e relatórios.',
+          'O Money Flow é um serviço pessoal de controle financeiro. Você cadastra suas contas, saldos, categorias e transações pelo app web, por texto ou mensagem de voz, e acompanha tudo em gráficos e relatórios.',
           'O Money Flow não se conecta a bancos e não movimenta dinheiro: ele só guarda e organiza o que você informa.',
         ],
       },
@@ -40,7 +40,7 @@ const TERMS: Record<LegalLang, LegalDocument> = {
         title: 'Não é aconselhamento financeiro',
         blocks: [
           'O que o app mostra são registros e somas dos dados que você mesmo informou. Nada no Money Flow é recomendação financeira, de investimento, contábil, jurídica ou fiscal, e decisões tomadas com base nesses dados são de sua responsabilidade.',
-          'Mensagens de voz e alguns textos são interpretados automaticamente por inteligência artificial, que pode errar o valor, a categoria ou a conta. Confira as transações registradas: você pode corrigi-las ou apagá-las no painel e no bot.',
+          'Mensagens de voz e alguns textos são interpretados automaticamente por inteligência artificial, que pode errar o valor, a categoria ou a conta. Confira as transações registradas: você pode corrigi-las ou apagá-las no app.',
         ],
       },
       {
@@ -48,8 +48,8 @@ const TERMS: Record<LegalLang, LegalDocument> = {
         blocks: [
           [
             'Use um email válido e uma senha que você não usa em outros lugares.',
-            'Você responde pelo que é feito com a sua conta e com o chat do Telegram vinculado a ela: quem tiver acesso a esse chat consegue registrar e consultar transações.',
-            `Se perceber acesso indevido, redefina a senha (em “Esqueci minha senha” ou com /redefinir_senha no bot), o que encerra todas as sessões, e escreva para ${SUPPORT_EMAIL}.`,
+            'Você responde pelo que é feito com a sua conta: quem tiver acesso a ela consegue registrar e consultar transações.',
+            `Se perceber acesso indevido, escreva para ${SUPPORT_EMAIL}: a gente troca a sua senha, o que encerra todas as sessões.`,
           ],
         ],
       },
@@ -62,13 +62,13 @@ const TERMS: Record<LegalLang, LegalDocument> = {
             'sobrecarregar o serviço, automatizar envios em massa ou contornar limites;',
             'enviar conteúdo ilegal ou usar o serviço para qualquer atividade ilegal.',
           ],
-          `Para manter os custos sob controle, cada conta pode enviar até ${VOICE_DAILY_LIMIT} mensagens de voz por dia. Esse limite pode mudar; o bot avisa quando ele for atingido.`,
+          `Para manter os custos sob controle, cada conta pode enviar até ${VOICE_DAILY_LIMIT} mensagens de voz por dia. Esse limite pode mudar; o app avisa quando ele for atingido.`,
         ],
       },
       {
         title: 'Disponibilidade',
         blocks: [
-          'O Money Flow é um projeto independente, oferecido no estado em que se encontra. Fazemos o possível para mantê-lo no ar e seus dados seguros, mas não garantimos funcionamento contínuo ou livre de erros: pode haver pausas para manutenção, falhas de terceiros (Telegram, OpenAI, hospedagem) e mudanças de funcionalidades.',
+          'O Money Flow é um projeto independente, oferecido no estado em que se encontra. Fazemos o possível para mantê-lo no ar e seus dados seguros, mas não garantimos funcionamento contínuo ou livre de erros: pode haver pausas para manutenção, falhas de terceiros (OpenAI, hospedagem) e mudanças de funcionalidades.',
           'Recomendamos exportar seus dados de vez em quando em Configurações → Exportar meus dados.',
         ],
       },
@@ -110,7 +110,7 @@ const TERMS: Record<LegalLang, LegalDocument> = {
       {
         title: 'What Money Flow is',
         blocks: [
-          'Money Flow is a personal finance tracker. You record your accounts, balances, categories and transactions on the web dashboard or through a Telegram bot, by text or voice message, and follow everything in charts and reports.',
+          'Money Flow is a personal finance tracker. You record your accounts, balances, categories and transactions in the web app, by text or voice message, and follow everything in charts and reports.',
           'Money Flow does not connect to banks and does not move money: it only stores and organizes what you tell it.',
         ],
       },
@@ -118,7 +118,7 @@ const TERMS: Record<LegalLang, LegalDocument> = {
         title: 'Not financial advice',
         blocks: [
           'What the app shows are records and totals of the data you entered yourself. Nothing in Money Flow is financial, investment, accounting, legal or tax advice, and decisions based on this data are your own responsibility.',
-          'Voice messages and some texts are interpreted automatically by artificial intelligence, which can get the amount, category or account wrong. Check the transactions it records: you can fix or delete them on the dashboard and in the bot.',
+          'Voice messages and some texts are interpreted automatically by artificial intelligence, which can get the amount, category or account wrong. Check the transactions it records: you can fix or delete them in the app.',
         ],
       },
       {
@@ -126,8 +126,8 @@ const TERMS: Record<LegalLang, LegalDocument> = {
         blocks: [
           [
             'Use a valid email and a password you do not use anywhere else.',
-            'You are responsible for what is done with your account and with the Telegram chat linked to it: anyone with access to that chat can record and look up transactions.',
-            `If you notice unauthorized access, reset your password (via “Esqueci minha senha” or /reset_password in the bot), which ends every session, and write to ${SUPPORT_EMAIL}.`,
+            'You are responsible for what is done with your account: anyone with access to it can record and look up transactions.',
+            `If you notice unauthorized access, write to ${SUPPORT_EMAIL}: we will change your password, which ends every session.`,
           ],
         ],
       },
@@ -140,13 +140,13 @@ const TERMS: Record<LegalLang, LegalDocument> = {
             'overload the service, automate bulk messages or work around limits;',
             'send illegal content or use the service for any illegal activity.',
           ],
-          `To keep costs under control, each account can send up to ${VOICE_DAILY_LIMIT} voice messages per day. This limit may change; the bot tells you when it is reached.`,
+          `To keep costs under control, each account can send up to ${VOICE_DAILY_LIMIT} voice messages per day. This limit may change; the app tells you when it is reached.`,
         ],
       },
       {
         title: 'Availability',
         blocks: [
-          'Money Flow is an independent project, provided as is. We do our best to keep it running and your data safe, but we do not guarantee uninterrupted or error-free operation: there may be maintenance pauses, third-party outages (Telegram, OpenAI, hosting) and feature changes.',
+          'Money Flow is an independent project, provided as is. We do our best to keep it running and your data safe, but we do not guarantee uninterrupted or error-free operation: there may be maintenance pauses, third-party outages (OpenAI, hosting) and feature changes.',
           'We recommend exporting your data from time to time in Settings → Export my data.',
         ],
       },
@@ -200,14 +200,14 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
         blocks: [
           [
             'Cadastro: nome, email e senha. A senha nunca é guardada; armazenamos apenas um hash (bcrypt).',
-            'Telegram: o ID do chat vinculado à sua conta, o idioma escolhido no bot e o andamento da configuração inicial.',
+            'Preferências: o idioma escolhido e o andamento da configuração inicial.',
             'Dados financeiros que você informa: contas (nome, moeda e saldo), categorias e transações (descrição, valor, data, categoria e conta).',
             'Mensagens de voz: usadas para registrar transações e não armazenadas (veja “Mensagens de voz”).',
             'Registro de aceite: data e versão dos termos e desta política que você aceitou.',
             'Sessões: para manter você conectado, guardamos de cada sessão apenas um hash do token de sessão, o navegador/dispositivo informado (user agent) e as datas de criação, expiração e encerramento.',
             'Uso de voz: quantas mensagens de voz você enviou em cada dia, para aplicar o limite diário.',
             'Redefinição de senha: de cada link de redefinição guardamos só um hash (o link vale 30 minutos e uma única vez) e as datas de criação, expiração e uso, além da data da última redefinição, usada para encerrar as sessões abertas antes dela. Para limitar pedidos repetidos, o email digitado no pedido (tenha ou não uma conta) e o horário de cada pedido ficam só na memória do servidor, fora do banco de dados.',
-            'Dados técnicos: o número de cada atualização recebida do Telegram, sem conteúdo, guardado por 7 dias só para não registrar a mesma mensagem duas vezes; e logs do servidor (veja “Por quanto tempo guardamos”).',
+            'Dados técnicos: logs do servidor (veja “Por quanto tempo guardamos”).',
             'No navegador: o token de acesso fica só na memória da página, e um cookie HttpOnly de sessão (restrito às rotas de login do Money Flow) mantém você conectado. No armazenamento local ficam só preferências de exibição (moeda escolhida e valores ocultos). Não usamos cookies de rastreamento, ferramentas de analytics nem anúncios.',
           ],
         ],
@@ -215,7 +215,7 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
       {
         title: 'Para que usamos e com qual base legal',
         blocks: [
-          'Usamos seus dados só para prestar o serviço que você pediu ao criar a conta: guardar e mostrar suas finanças, interpretar suas mensagens e responder pelo bot. Base legal: execução de contrato (LGPD art. 7º, V; GDPR art. 6(1)(b)).',
+          'Usamos seus dados só para prestar o serviço que você pediu ao criar a conta: guardar e mostrar suas finanças, interpretar suas mensagens. Base legal: execução de contrato (LGPD art. 7º, V; GDPR art. 6(1)(b)).',
           'O registro de aceite, o limite de pedidos de redefinição de senha e os logs técnicos servem para comprovar o aceite, manter o serviço seguro e corrigir erros. Base legal: legítimo interesse (LGPD art. 7º, IX; GDPR art. 6(1)(f)).',
           'Não vendemos seus dados, não os usamos para publicidade e não os compartilhamos além do descrito abaixo.',
         ],
@@ -224,17 +224,16 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
         title: 'Quem trata dados por nós',
         blocks: [
           [
-            'OpenAI (Estados Unidos): recebe o áudio das mensagens de voz para transcrição e o texto transcrito para interpretação. Durante a configuração da conta pelo bot, recebe também o que você escreve sobre suas contas. Para interpretar uma transação, enviamos junto os nomes e tipos das suas categorias e o ID, nome e saldo das suas contas. Vale a política de dados da API da OpenAI; pela versão vigente na data deste documento, esses dados não são usados para treinar modelos e podem ficar retidos pela OpenAI por até 30 dias para monitoramento de abuso.',
-            'Telegram: entrega as mensagens entre você e o bot, inclusive os links de redefinição de senha e o aviso de senha alterada. O conteúdo dessas conversas, incluindo valores e saldos que o bot responde, passa pelos servidores do Telegram e segue a política de privacidade do Telegram.',
+            'OpenAI (Estados Unidos): recebe o áudio das mensagens de voz para transcrição e o texto transcrito para interpretação. Para interpretar uma transação, enviamos junto os nomes e tipos das suas categorias e o ID, nome e saldo das suas contas. Vale a política de dados da API da OpenAI; pela versão vigente na data deste documento, esses dados não são usados para treinar modelos e podem ficar retidos pela OpenAI por até 30 dias para monitoramento de abuso.',
             'Provedor de hospedagem (servidor VPS): é onde rodam a aplicação e o banco de dados com todos os dados acima. O banco de dados não fica exposto à internet.',
           ],
-          'OpenAI e Telegram podem tratar dados fora do Brasil e da União Europeia. Essas transferências acontecem porque são necessárias para prestar o serviço que você pediu.',
+          'A OpenAI pode tratar dados fora do Brasil e da União Europeia. Essa transferência acontece porque são necessárias para prestar o serviço que você pediu.',
         ],
       },
       {
         title: 'Mensagens de voz',
         blocks: [
-          'O áudio é baixado do Telegram para um arquivo temporário no servidor, enviado à OpenAI para transcrição e apagado logo em seguida, inclusive quando a transcrição falha. O Money Flow não guarda o áudio: fica salva apenas a transação que resultou dele.',
+          'O áudio gravado no app vai para um arquivo temporário no servidor, enviado à OpenAI para transcrição e apagado logo em seguida, inclusive quando a transcrição falha. O Money Flow não guarda o áudio: fica salva apenas a transação que resultou dele.',
         ],
       },
       {
@@ -249,7 +248,6 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
             'O email e os horários dos pedidos de redefinição, guardados só na memória do servidor, somem até 2 horas depois do último pedido (ou antes, se o servidor reiniciar).',
             `As cópias de segurança (backups) diárias do banco expiram em até ${BACKUP_RETENTION_DAYS} dias. Até lá, dados já excluídos podem continuar nessas cópias, sem nenhum uso, e desaparecem quando elas expiram.`,
             'Os logs técnicos do servidor podem conter trechos de mensagens (por exemplo, o texto transcrito de um áudio). Eles servem só para diagnosticar erros, não são compartilhados e são descartados periodicamente.',
-            'Os números de atualização do Telegram são apagados após 7 dias.',
           ],
         ],
       },
@@ -301,14 +299,14 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
         blocks: [
           [
             'Sign-up: name, email and password. The password is never stored; we keep only a hash (bcrypt).',
-            'Telegram: the ID of the chat linked to your account, the language you chose in the bot and your progress in the initial setup.',
+            'Preferences: the language you chose and your progress in the initial setup.',
             'Financial data you enter: accounts (name, currency and balance), categories and transactions (description, amount, date, category and account).',
             'Voice messages: used to record transactions and not stored (see “Voice messages”).',
             'Consent record: date and version of the terms and of this policy that you accepted.',
             'Sessions: to keep you signed in, for each session we store only a hash of the session token, the browser/device it reported (user agent) and its creation, expiry and end dates.',
             'Voice usage: how many voice messages you sent each day, to apply the daily limit.',
             'Password reset: for each reset link we store only a hash (the link is valid for 30 minutes and works once) and its creation, expiry and use dates, plus the date of the last reset, used to end the sessions opened before it. To limit repeated requests, the email entered in the request (whether or not it has an account) and the time of each request are kept only in the server’s memory, outside the database.',
-            'Technical data: the number of each update received from Telegram, without content, kept for 7 days only so the same message is not recorded twice; and server logs (see “How long we keep data”).',
+            'Technical data: server logs (see “How long we keep data”).',
             'In your browser: the access token lives only in the page’s memory, and an HttpOnly session cookie (limited to Money Flow’s sign-in routes) keeps you signed in. Local storage holds only display preferences (chosen currency and hidden values). We use no tracking cookies, analytics tools or ads.',
           ],
         ],
@@ -316,7 +314,7 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
       {
         title: 'Why we use it and on what legal basis',
         blocks: [
-          'We use your data only to provide the service you asked for when you created your account: storing and showing your finances, interpreting your messages and replying through the bot. Legal basis: performance of a contract (LGPD art. 7, V; GDPR art. 6(1)(b)).',
+          'We use your data only to provide the service you asked for when you created your account: storing and showing your finances, interpreting your messages. Legal basis: performance of a contract (LGPD art. 7, V; GDPR art. 6(1)(b)).',
           'The consent record, the password reset request limit and technical logs are used to prove acceptance, keep the service secure and fix errors. Legal basis: legitimate interest (LGPD art. 7, IX; GDPR art. 6(1)(f)).',
           'We do not sell your data, do not use it for advertising and do not share it beyond what is described below.',
         ],
@@ -325,17 +323,16 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
         title: 'Who processes data for us',
         blocks: [
           [
-            'OpenAI (United States): receives the audio of voice messages for transcription and the transcribed text for interpretation. During account setup in the bot, it also receives what you write about your accounts. To interpret a transaction, we also send the names and types of your categories and the ID, name and balance of your accounts. OpenAI’s API data policy applies; under the version in force on the date of this document, this data is not used to train models and may be retained by OpenAI for up to 30 days for abuse monitoring.',
-            'Telegram: delivers the messages between you and the bot, including password reset links and the password changed notice. The content of these conversations, including amounts and balances the bot replies with, goes through Telegram’s servers and is subject to Telegram’s privacy policy.',
+            'OpenAI (United States): receives the audio of voice messages for transcription and the transcribed text for interpretation. To interpret a transaction, we also send the names and types of your categories and the ID, name and balance of your accounts. OpenAI’s API data policy applies; under the version in force on the date of this document, this data is not used to train models and may be retained by OpenAI for up to 30 days for abuse monitoring.',
             'Hosting provider (VPS server): runs the application and the database holding all the data above. The database is not exposed to the internet.',
           ],
-          'OpenAI and Telegram may process data outside Brazil and the European Union. These transfers happen because they are necessary to provide the service you asked for.',
+          'OpenAI may process data outside Brazil and the European Union. This transfer happens because they are necessary to provide the service you asked for.',
         ],
       },
       {
         title: 'Voice messages',
         blocks: [
-          'The audio is downloaded from Telegram into a temporary file on the server, sent to OpenAI for transcription and deleted right after, including when transcription fails. Money Flow does not keep the audio: only the resulting transaction is saved.',
+          'The audio recorded in the app goes into a temporary file on the server, sent to OpenAI for transcription and deleted right after, including when transcription fails. Money Flow does not keep the audio: only the resulting transaction is saved.',
         ],
       },
       {
@@ -350,7 +347,6 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
             'The email and times of reset requests, kept only in the server’s memory, are gone up to 2 hours after the last request (or earlier, if the server restarts).',
             `Daily database backups expire within ${BACKUP_RETENTION_DAYS} days. Until then, deleted data may remain in those copies, unused, and it disappears when they expire.`,
             'Server logs may contain parts of messages (for example, the transcribed text of a voice message). They are used only to diagnose errors, are not shared and are discarded periodically.',
-            'Telegram update numbers are deleted after 7 days.',
           ],
         ],
       },

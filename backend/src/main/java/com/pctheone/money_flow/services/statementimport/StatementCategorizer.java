@@ -6,7 +6,7 @@ import com.pctheone.money_flow.entities.StatementImportRowEntity.CategorySource;
 import com.pctheone.money_flow.enums.CategoryTypeEnum;
 import com.pctheone.money_flow.enums.OperationTypeEnum;
 import com.pctheone.money_flow.repositories.CategoryRuleRepository;
-import com.pctheone.money_flow.services.telegram.OpenAITextClient;
+import com.pctheone.money_flow.services.capture.OpenAITextClient;
 import com.pctheone.money_flow.utils.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

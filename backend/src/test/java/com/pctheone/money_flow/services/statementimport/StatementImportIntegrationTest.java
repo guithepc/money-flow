@@ -18,7 +18,7 @@ import com.pctheone.money_flow.services.TransactionsService;
 import com.pctheone.money_flow.services.impl.AccountServiceImpl;
 import com.pctheone.money_flow.services.impl.CategoryServiceImpl;
 import com.pctheone.money_flow.services.impl.TransactionsServiceImpl;
-import com.pctheone.money_flow.services.telegram.OpenAITextClient;
+import com.pctheone.money_flow.services.capture.OpenAITextClient;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -72,8 +72,8 @@ public class StatementImportIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        owner = ownerRepository.save(new OwnerEntity(null, "Ana Souza", "import-" + UUID.randomUUID() + "@import.test", null, "x".repeat(60),
-                null, null, null, OnboardingStepEnum.DONE, null, null, null, null)).getOwnerId();
+        owner = ownerRepository.save(new OwnerEntity(null, "Ana Souza", "import-" + UUID.randomUUID() + "@import.test", "x".repeat(60),
+                null, OnboardingStepEnum.DONE, null, null, null)).getOwnerId();
         account = accountService.addAccount("Revolut", BigDecimal.ZERO, CurrencyEnum.EUR, owner).getAccountId();
         mercado = categoryService.addCategory("Mercado", CategoryTypeEnum.EXPENSE, owner).getCategory().getCategoryId();
         transporte = categoryService.addCategory("Transporte", CategoryTypeEnum.EXPENSE, owner).getCategory().getCategoryId();
@@ -233,8 +233,8 @@ public class StatementImportIntegrationTest {
     void anotherOwnersImportIsNotFound() throws Exception {
         Mockito.when(openAITextClient.complete(ArgumentMatchers.anyString(), ArgumentMatchers.anyString())).thenReturn(Optional.empty());
         StatementImportDTO review = service.upload(owner, account, revolut(new String[][]{{"CARD_PAYMENT", "-1", "Pingo Doce", "-30.00"}}).getBytes(StandardCharsets.UTF_8));
-        Integer intruder = ownerRepository.save(new OwnerEntity(null, "Eve", "eve-" + UUID.randomUUID() + "@import.test", null, "x".repeat(60),
-                null, null, null, OnboardingStepEnum.DONE, null, null, null, null)).getOwnerId();
+        Integer intruder = ownerRepository.save(new OwnerEntity(null, "Eve", "eve-" + UUID.randomUUID() + "@import.test", "x".repeat(60),
+                null, OnboardingStepEnum.DONE, null, null, null)).getOwnerId();
 
         Assertions.assertEquals(HttpStatus.NOT_FOUND, Assertions.assertThrows(ResponseStatusException.class, () -> service.get(intruder, review.importId())).getStatusCode());
         Assertions.assertEquals(HttpStatus.FORBIDDEN, Assertions.assertThrows(ResponseStatusException.class,

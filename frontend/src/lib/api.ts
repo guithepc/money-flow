@@ -13,7 +13,6 @@ import type {
   OwnerProfile,
   StatementImport,
   StatementImportResult,
-  TelegramInvite,
   TimeSeriesPoint,
   TotalAmount,
   Transaction,
@@ -252,7 +251,7 @@ export const categoriesApi = {
   create: (description: string, type: CategoryType) => post<Category>('/categories', { description, type }),
 }
 
-/** Onboarding do PWA (mesmo estado do bot): idioma → contas → primeiro gasto → concluído. */
+/** Onboarding do PWA: idioma → contas → primeiro gasto → concluído. */
 export const onboardingApi = {
   status: () => get<OnboardingStatus>('/onboarding'),
 
@@ -270,7 +269,7 @@ export const onboardingApi = {
 }
 
 /**
- * Frase ou áudio → transação, com o mesmo leitor e os mesmos limites diários do bot.
+ * Frase ou áudio → transação, dentro dos limites diários (20 áudios e 100 textos).
  * Acima do limite o backend responde 429: vira `ApiError` com status 429.
  */
 export const captureApi = {
@@ -370,19 +369,11 @@ export const authApi = {
   logout: async (): Promise<void> => {
     await authFetch('/auth/logout')
   },
-
-  /** Sempre 202 (não revela se o email existe); 429 quando passa do limite. */
-  requestPasswordReset: (email: string) => authPost('/auth/password-reset/request', { email }),
-
-  /** 204 no sucesso; 400 com TOKEN_INVALID | TOKEN_EXPIRED | TOKEN_USED | WEAK_PASSWORD. */
-  confirmPasswordReset: (token: string, newPassword: string) =>
-    authPost('/auth/password-reset/confirm', { token, newPassword }),
 }
 
 export const ownerApi = {
   // ownerId sai do JWT no backend — nada é enviado no corpo.
   me: () => get<OwnerProfile>('/owner/me'),
-  telegramInvite: () => post<TelegramInvite>('/owner/telegram-invite', {}),
   acceptTerms: (termsVersion: string) => post<void>('/owner/terms-acceptance', { termsVersion }),
   /** Tudo que o backend guarda do usuário (perfil, contas, categorias, transações), em JSON. */
   exportData: () => get<unknown>('/owner/export'),

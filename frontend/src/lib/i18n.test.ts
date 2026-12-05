@@ -4,7 +4,7 @@ import { browserLang, toLang } from './i18n'
 afterEach(() => vi.unstubAllGlobals())
 
 describe('browserLang', () => {
-  it('is Portuguese only for pt* browsers, like the bot with Telegram', () => {
+  it('is Portuguese only for pt* browsers', () => {
     vi.stubGlobal('navigator', { language: 'pt-BR' })
     expect(browserLang()).toBe('pt')
     vi.stubGlobal('navigator', { language: 'en-GB' })

@@ -6,7 +6,7 @@ import com.pctheone.money_flow.entities.StatementImportRowEntity.CategorySource;
 import com.pctheone.money_flow.enums.CategoryTypeEnum;
 import com.pctheone.money_flow.enums.OperationTypeEnum;
 import com.pctheone.money_flow.repositories.CategoryRuleRepository;
-import com.pctheone.money_flow.services.telegram.OpenAITextClient;
+import com.pctheone.money_flow.services.capture.OpenAITextClient;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

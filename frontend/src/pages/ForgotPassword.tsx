@@ -1,83 +1,28 @@
-import { useState, type FormEvent } from 'react'
-import {
-  AuthError,
-  AuthNotice,
-  AuthShell,
-  AuthSubmit,
-  authInput,
-  authLabel,
-  authLink,
-} from '@/components/AuthShell'
-import { ApiError, authApi } from '@/lib/api'
+import { AuthShell, authLink } from '@/components/AuthShell'
 import { SUPPORT_EMAIL } from '@/lib/support'
 
 interface ForgotPasswordProps {
   onBackToLogin: () => void
 }
 
-/** Pede o link de redefinição — entregue pelo bot do Telegram, não por email. */
+/** Sem envio de email ainda: a recuperação de senha é feita pelo suporte. */
 export function ForgotPassword({ onBackToLogin }: ForgotPasswordProps) {
-  const [email, setEmail] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [sent, setSent] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    setLoading(true)
-    setError(null)
-    setSent(false)
-    try {
-      await authApi.requestPasswordReset(email)
-      // O backend responde igual exista ou não a conta — a mensagem também é sempre a mesma.
-      setSent(true)
-    } catch (err) {
-      setError(
-        err instanceof ApiError && err.status === 429
-          ? 'Muitas tentativas. Tente de novo em uma hora.'
-          : 'Não foi possível enviar agora. Tente de novo em instantes.',
-      )
-    } finally {
-      setLoading(false)
-    }
-  }
+  const mailto = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Money Flow: recuperar senha')}`
 
   return (
     <AuthShell
       eyebrow="Money Flow"
       title="Esqueci a senha"
-      subtitle="Enviamos um link de redefinição pelo bot do Telegram."
+      subtitle="A recuperação de senha é feita pelo suporte."
     >
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        {error && <AuthError message={error} />}
-        {sent && (
-          <AuthNotice>
-            Se a conta existir e tiver o Telegram vinculado, enviamos o link de redefinição pelo
-            bot. Ele vale por 30 minutos.
-          </AuthNotice>
-        )}
-
-        <label className="flex flex-col gap-2">
-          <span className={authLabel}>Email</span>
-          <input
-            type="email"
-            required
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className={authInput}
-            placeholder="voce@email.com"
-          />
-        </label>
-
-        <AuthSubmit disabled={loading}>{loading ? 'Enviando…' : 'Enviar link'}</AuthSubmit>
-
-        {/* Sempre visível: o backend nunca revela se a conta tem Telegram vinculado. */}
-        <p className="text-sm text-ink/65">
-          Não vinculou o Telegram? Fale com o suporte em{' '}
-          <a href={`mailto:${SUPPORT_EMAIL}`} className={authLink}>
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-ink/80">
+          Mande um email para{' '}
+          <a href={mailto} className={authLink}>
             {SUPPORT_EMAIL}
-          </a>
+          </a>{' '}
+          a partir do email da sua conta. A gente confirma que é você e te ajuda a criar uma senha
+          nova.
         </p>
 
         <p className="text-sm text-ink/65">
@@ -86,7 +31,7 @@ export function ForgotPassword({ onBackToLogin }: ForgotPasswordProps) {
             Voltar para o login
           </button>
         </p>
-      </form>
+      </div>
     </AuthShell>
   )
 }

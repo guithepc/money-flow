@@ -1,7 +1,7 @@
 # Voice parser eval
 
 Runs `src/main/resources/prompts/voice-parser.txt` against the real OpenAI API (gpt-4o-mini) and scores each
-answer the way the backend handles it (`TelegramBotServices.proccessTranscriptedMessage`).
+answer the way the backend handles it (`TransactionCaptureService.register`).
 
 ```bash
 set -a; . ./.env; set +a   # needs OPENAI_API_KEY

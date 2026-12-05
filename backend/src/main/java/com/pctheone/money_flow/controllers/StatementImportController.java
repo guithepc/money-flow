@@ -3,7 +3,7 @@ package com.pctheone.money_flow.controllers;
 import com.pctheone.money_flow.dto.StatementImportDTO;
 import com.pctheone.money_flow.services.statementimport.StatementImportService;
 import com.pctheone.money_flow.services.statementimport.StatementParseException;
-import com.pctheone.money_flow.services.telegram.VoiceUsageService;
+import com.pctheone.money_flow.services.capture.VoiceUsageService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;

@@ -142,26 +142,18 @@ describe('api session handling', () => {
     expect(storage.setItem).not.toHaveBeenCalled()
   })
 
-  it('password reset errors surface the backend code without touching the session', async () => {
+  it('auth errors surface the backend code without touching the session', async () => {
     const { authApi, ApiError, setToken, getToken } = await loadApi()
     setToken('valid')
-    fetchMock.mockResolvedValue(json(400, { error: 'TOKEN_EXPIRED' }))
+    fetchMock.mockResolvedValue(json(400, { error: 'WEAK_PASSWORD' }))
 
-    const error = await authApi.confirmPasswordReset('t', 'new-password-1').catch((e: unknown) => e)
+    const error = await authApi.register('G', 'a@b.c', 'short', 'v1').catch((e: unknown) => e)
 
     expect(error).toBeInstanceOf(ApiError)
-    expect((error as InstanceType<typeof ApiError>).code).toBe('TOKEN_EXPIRED')
+    expect((error as InstanceType<typeof ApiError>).code).toBe('WEAK_PASSWORD')
     expect(fetchMock.mock.calls.filter(([input]) => urlOf(input).endsWith('/auth/refresh'))).toHaveLength(0)
     expect(unauthorizedEvents).toBe(0)
     expect(getToken()).toBe('valid')
   })
 
-  it('a 202/204 from the password reset endpoints resolves without parsing a body', async () => {
-    const { authApi } = await loadApi()
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 202 }))
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
-
-    await expect(authApi.requestPasswordReset('a@b.c')).resolves.toBeUndefined()
-    await expect(authApi.confirmPasswordReset('t', 'new-password-1')).resolves.toBeUndefined()
-  })
 })
