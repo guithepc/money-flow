@@ -88,7 +88,7 @@ Key design decisions:
 | `V12__text_usage.sql` | Daily typed-message counter (`voice_usage.text_count`) |
 | `V13__owner_display_number.sql` | Per-owner `display_number` on accounts and transactions (trigger + `owner_sequence`) |
 | `V14__transaction_created_at.sql` | `transactions.created_at` for the activation funnel |
-| `V15__remove_telegram.sql` | Drops the Telegram bot's columns and tables, the reset tokens and the bot-only onboarding steps |
+| `V15__onboarding_without_bot_steps.sql` | Owners midway in the bot's account steps resume at the PWA's accounts step. The bot's columns and tables stay (unmapped) until a later migration drops them |
 
 ## Voice and text capture
 
@@ -221,7 +221,7 @@ Precisa de Postgres local rodando, `npm ci` em `frontend/`, ngrok autenticado e 
 Backups are **encrypted** with [age](https://age-encryption.org): `ops/backup-db.sh` pipes `pg_dump` straight into `age`, and only the public key lives on the VPS, so whoever has the server can create backups but not read them.
 
 - Daily at 03:30 UTC via a systemd timer (the VPS has no cron), kept for 14 days: `/root/backups/money-flow-<UTC>-daily.sql.age`.
-- Before a deploy: `/opt/money-flow/ops/backup-db.sh pre-deploy` (labelled backups are not rotated). Mandatory before deploying `V15` (destructive, no app rollback without a restore): see [docs/backups.md](docs/backups.md#destructive-migrations-v15).
+- Before a deploy: `/opt/money-flow/ops/backup-db.sh pre-deploy` (labelled backups are not rotated).
 - Setup, restore and key rotation: [docs/backups.md](docs/backups.md).
 
 ## Roadmap

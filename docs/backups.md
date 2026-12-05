@@ -25,13 +25,6 @@ systemctl daemon-reload && systemctl enable --now money-flow-backup.timer
 /opt/money-flow/ops/backup-db.sh pre-deploy
 ```
 
-### Destructive migrations (V15)
-
-`V15__remove_telegram.sql` drops columns and tables and recreates the `onboarding_step` enum. After it runs, the
-previous app version no longer starts (`ddl-auto=validate` misses the dropped columns), so rolling back means
-restoring the `pre-deploy` backup below and losing whatever was written after it. The `pre-deploy` backup is
-mandatory for this deploy. V15 must also reach production before V16 and later (Flyway runs without `outOfOrder`).
-
 ## Restore
 
 On the machine that has the private key:
