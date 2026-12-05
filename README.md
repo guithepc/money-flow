@@ -221,7 +221,7 @@ Precisa de Postgres local rodando, `npm ci` em `frontend/`, ngrok autenticado e 
 Backups are **encrypted** with [age](https://age-encryption.org): `ops/backup-db.sh` pipes `pg_dump` straight into `age`, and only the public key lives on the VPS, so whoever has the server can create backups but not read them.
 
 - Daily at 03:30 UTC via a systemd timer (the VPS has no cron), kept for 14 days: `/root/backups/money-flow-<UTC>-daily.sql.age`.
-- Before a deploy: `/opt/money-flow/ops/backup-db.sh pre-deploy` (labelled backups are not rotated).
+- Before a deploy: `/opt/money-flow/ops/backup-db.sh pre-deploy` (labelled backups are not rotated). Mandatory before deploying `V15` (destructive, no app rollback without a restore): see [docs/backups.md](docs/backups.md#destructive-migrations-v15).
 - Setup, restore and key rotation: [docs/backups.md](docs/backups.md).
 
 ## Roadmap
