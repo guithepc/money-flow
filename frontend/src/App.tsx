@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Sidebar } from '@/components/Sidebar'
 import { Dashboard } from '@/pages/Dashboard'
 import { Capture } from '@/pages/Capture'
+import { Import } from '@/pages/Import'
 import { Onboarding } from '@/pages/Onboarding'
 import { Accounts } from '@/pages/Accounts'
 import { Settings } from '@/pages/Settings'
@@ -113,6 +114,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
               <Sidebar active={view} onNavigate={setView} onLogout={onLogout} admin={admin} />
             </div>
             {view === 'capture' && <Capture onOpenDashboard={() => setView('dashboard')} />}
+            {view === 'import' && <Import />}
             {view === 'dashboard' && <Dashboard />}
             {view === 'accounts' && <Accounts />}
             {view === 'reports' && <Placeholder title="Relatórios" />}
