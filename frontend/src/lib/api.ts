@@ -1,4 +1,5 @@
 import type {
+  AdminFunnel,
   AdminMetrics,
   Account,
   Currency,
@@ -353,4 +354,6 @@ export const ownerApi = {
 export const adminApi = {
   /** Volumetria global. 403 se o owner não estiver em app.admin-owner-ids. */
   metrics: () => get<AdminMetrics>('/admin/metrics'),
+  /** Funil de ativação por semana de cadastro. 403 como em `metrics`. */
+  funnel: () => get<AdminFunnel>('/admin/funnel'),
 }

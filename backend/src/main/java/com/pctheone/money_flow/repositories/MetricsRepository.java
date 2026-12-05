@@ -50,4 +50,38 @@ public interface MetricsRepository extends Repository<OwnerEntity, Integer> {
 
     @Query(value = "SELECT created_at::date::text, COUNT(*) FROM owner WHERE created_at >= current_date - 29 GROUP BY created_at::date", nativeQuery = true)
     List<Object[]> signupsPerDay();
+
+    //---- Activation funnel per signup week (Monday) plus an all-time row (week NULL), newest week first.
+    //---- A transaction's moment is created_at; rows from before V14 have none and fall back to their date.
+    //---- Columns: week, signed_up, linked, onboarded, first_tx, returned, eligible, median_hours.
+    @Query(value = """
+            WITH tx AS (
+                SELECT owner_id, COALESCE(created_at, timestamp::timestamp) AS at FROM transactions
+            ), cohort AS (
+                SELECT o.created_at,
+                       date_trunc('week', o.created_at)::date AS week,
+                       o.telegram_chat_id IS NOT NULL AS linked,
+                       o.onboarding_step::text = 'DONE' AS onboarded,
+                       (SELECT MIN(tx.at) FROM tx WHERE tx.owner_id = o.owner_id) AS first_tx,
+                       EXISTS (SELECT 1 FROM tx WHERE tx.owner_id = o.owner_id
+                               AND tx.at >= o.created_at + interval '7 days'
+                               AND tx.at < o.created_at + interval '14 days') AS returned,
+                       o.created_at <= now() - interval '14 days' AS eligible
+                FROM owner o
+            )
+            SELECT week::text,
+                   COUNT(*),
+                   COUNT(*) FILTER (WHERE linked),
+                   COUNT(*) FILTER (WHERE onboarded),
+                   COUNT(*) FILTER (WHERE first_tx IS NOT NULL),
+                   COUNT(*) FILTER (WHERE returned AND eligible),
+                   COUNT(*) FILTER (WHERE eligible),
+                   percentile_cont(0.5) WITHIN GROUP (
+                       ORDER BY GREATEST(EXTRACT(EPOCH FROM first_tx - created_at), 0) / 3600.0
+                   ) FILTER (WHERE first_tx IS NOT NULL)
+            FROM cohort
+            GROUP BY GROUPING SETS ((week), ())
+            ORDER BY week DESC NULLS FIRST
+            """, nativeQuery = true)
+    List<Object[]> activationFunnel();
 }

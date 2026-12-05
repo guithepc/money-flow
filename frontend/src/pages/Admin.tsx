@@ -9,6 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { ActivationFunnel } from '@/components/ActivationFunnel'
 import { adminApi } from '@/lib/api'
 import { CHART } from '@/lib/chartColors'
 import type { AdminMetrics } from '@/lib/types'
@@ -74,6 +75,8 @@ export function Admin() {
 
       {metrics && (
         <div className="flex flex-col gap-8">
+          <ActivationFunnel />
+
           <Section title="Usuários">
             <Stat label="Total" value={metrics.totalUsers} />
             <Stat label="Novos · 7d" value={metrics.newUsers7d} sub={`${nf.format(metrics.newUsers30d)} em 30d`} />

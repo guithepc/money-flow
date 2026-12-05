@@ -117,6 +117,27 @@ export interface AdminMetrics {
   last30Days: { date: string; transactions: number; signups: number }[]
 }
 
+/** AdminFunnelDTO.Cohort — uma semana de cadastro (week = segunda-feira) ou o total (week = null). */
+export interface FunnelCohort {
+  week: string | null
+  signedUp: number
+  linkedTelegram: number
+  finishedOnboarding: number
+  firstTransaction: number
+  /** Registrou transação entre o 7º e o 14º dia após o cadastro (só conta quem já tem 14 dias). */
+  returnedNextWeek: number
+  /** Cadastrados há pelo menos 14 dias: base do percentual de "voltou". */
+  returnEligible: number
+  /** Mediana cadastro → 1ª transação, em horas; null sem transações. */
+  medianHoursToFirstTransaction: number | null
+}
+
+/** AdminFunnelDTO — funil de ativação, semanas da mais nova para a mais antiga. */
+export interface AdminFunnel {
+  total: FunnelCohort
+  weeks: FunnelCohort[]
+}
+
 /** TelegramInviteResponseDTO { link: String } — deep link para conectar o bot. */
 export interface TelegramInvite {
   link: string
