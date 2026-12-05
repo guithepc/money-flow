@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { LayoutGrid, Loader2, Mic, Pencil, SendHorizontal, Square, Undo2 } from 'lucide-react'
+import { LayoutGrid, Loader2, Mic, Pencil, SendHorizontal, Square, Undo2, Volume2, VolumeX } from 'lucide-react'
 import { EditTransactionDialog } from '@/components/EditTransactionDialog'
 import { LogoMark } from '@/components/Logo'
-import { ApiError, captureApi, categoriesApi, transactionsApi } from '@/lib/api'
+import { ApiError, agentApi, captureApi, categoriesApi, transactionsApi } from '@/lib/api'
+import {
+  describeAgentTransaction,
+  loadSpeakPreference,
+  nextHistory,
+  saveSpeakPreference,
+  speak,
+  stopSpeaking,
+} from '@/lib/agent'
 import {
   describeCapture,
   formatElapsed,
@@ -10,7 +18,7 @@ import {
   todayIso,
   type CaptureMessage,
 } from '@/lib/capture'
-import type { CaptureResponse, Transaction } from '@/lib/types'
+import type { AgentResponse, AgentTurn, CaptureResponse, Transaction } from '@/lib/types'
 import { useLanguage } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
@@ -18,6 +26,13 @@ import { cn } from '@/lib/utils'
 const MAX_RECORDING_SECONDS = 30
 
 type Phase = 'idle' | 'recording' | 'sending'
+
+/** Resposta do agente: a pergunta feita, o que ele disse e o que registrou (com o que já foi desfeito). */
+interface AgentResult {
+  question: string
+  response: AgentResponse
+  undoneIds: number[]
+}
 
 interface Result {
   response: CaptureResponse
@@ -70,6 +85,17 @@ const UI = {
     editMissingHelp: 'Ela pode ter sido apagada pelo painel.',
     editFailed: 'Não consegui abrir a edição.',
     createFailed: (name: string) => `Não consegui criar “${name}”.`,
+    agentEyebrow: 'Money Flow',
+    agentTitle: 'Pergunte ou registre',
+    agentSubtitle: '“com o que gastei mais este mês?” ou “gastei 25 no mercado”.',
+    thinking: 'Pensando…',
+    agentPlaceholder: 'ou escreva: quanto gastei este mês?',
+    agentTypeLabel: 'Escrever para o Money Flow',
+    you: (text: string) => `Você: “${text}”`,
+    answerFailed: 'Não consegui responder agora.',
+    notUnderstoodAgent: 'Não captei nada. Fale de novo, mais perto do microfone.',
+    speakOn: 'Ler respostas em voz alta',
+    speakOff: 'Parar de ler respostas em voz alta',
   },
   en: {
     dashboard: 'Dashboard',
@@ -106,6 +132,17 @@ const UI = {
     editMissingHelp: 'It may have been deleted from the dashboard.',
     editFailed: "Couldn't open the editor.",
     createFailed: (name: string) => `Couldn't create “${name}”.`,
+    agentEyebrow: 'Money Flow',
+    agentTitle: 'Ask or register',
+    agentSubtitle: '“what did I spend the most on this month?” or “spent 25 at the supermarket”.',
+    thinking: 'Thinking…',
+    agentPlaceholder: 'or type: how much did I spend this month?',
+    agentTypeLabel: 'Type to Money Flow',
+    you: (text: string) => `You: “${text}”`,
+    answerFailed: "Couldn't answer right now.",
+    notUnderstoodAgent: "I didn't catch anything. Say it again, closer to the microphone.",
+    speakOn: 'Read answers aloud',
+    speakOff: 'Stop reading answers aloud',
   },
 } as const
 
@@ -134,6 +171,11 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
   const [error, setError] = useState<CaptureMessage | null>(null)
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState<Transaction | null>(null)
+  /** Fora do onboarding a tela conversa com o agente; no onboarding, registra o primeiro gasto direto. */
+  const agentMode = !onboarding
+  const [history, setHistory] = useState<AgentTurn[]>([])
+  const [agentResult, setAgentResult] = useState<AgentResult | null>(null)
+  const [speakOn, setSpeakOn] = useState(() => loadSpeakPreference())
 
   const recorderRef = useRef<MediaRecorder | null>(null)
   const timerRef = useRef<number | null>(null)
@@ -142,9 +184,42 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     () => () => {
       if (timerRef.current) window.clearInterval(timerRef.current)
       recorderRef.current?.stream.getTracks().forEach((track) => track.stop())
+      stopSpeaking()
     },
     [],
   )
+
+  function toggleSpeak() {
+    const next = !speakOn
+    setSpeakOn(next)
+    saveSpeakPreference(next)
+    if (!next) stopSpeaking()
+  }
+
+  function askContext() {
+    return { history, today: todayIso(), language: lang }
+  }
+
+  async function submitAgent(call: () => Promise<AgentResponse>, typed?: string) {
+    setPhase('sending')
+    setError(null)
+    try {
+      const response = await call()
+      const question = typed ?? response.transcription ?? ''
+      setAgentResult({ question, response, undoneIds: [] })
+      if (response.status === 'ANSWERED') {
+        setHistory((current) => nextHistory(current, question, response.answer))
+        if (typed) setText('')
+        if (speakOn && response.answer) speak(response.answer, lang)
+      }
+    } catch (e) {
+      setAgentResult(null)
+      if (e instanceof ApiError && e.status === 429) setError(describeCapture(LIMIT_REACHED, lang))
+      else setError(failure(ui.answerFailed, ui.checkInternet))
+    } finally {
+      setPhase('idle')
+    }
+  }
 
   async function submit(call: () => Promise<CaptureResponse>, typed?: string) {
     setPhase('sending')
@@ -190,10 +265,12 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
         setError(failure(ui.nothingHeard, ui.nothingHeardHelp))
         return
       }
-      void submit(() => captureApi.voice(audio))
+      if (agentMode) void submitAgent(() => agentApi.voice(audio, askContext()))
+      else void submit(() => captureApi.voice(audio))
     }
     recorderRef.current = recorder
     recorder.start()
+    stopSpeaking()
     setResult(null)
     setElapsed(0)
     setPhase('recording')
@@ -214,16 +291,17 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     event.preventDefault()
     const sentence = text.trim()
     if (!sentence || phase !== 'idle') return
-    void submit(() => captureApi.text(sentence), sentence)
+    if (agentMode) void submitAgent(() => agentApi.text(sentence, askContext()), sentence)
+    else void submit(() => captureApi.text(sentence), sentence)
   }
 
-  async function undo() {
-    const id = result?.response.transaction?.id
+  async function undo(id = result?.response.transaction?.id) {
     if (!id) return
     setBusy(true)
     try {
       await transactionsApi.remove(id)
       setResult((current) => (current ? { ...current, undone: true } : current))
+      setAgentResult((current) => (current ? { ...current, undoneIds: [...current.undoneIds, id] } : current))
     } catch {
       setError(failure(ui.undoFailed, ui.undoFailedHelp))
     } finally {
@@ -231,8 +309,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     }
   }
 
-  async function openEdit() {
-    const id = result?.response.transaction?.id
+  async function openEdit(id = result?.response.transaction?.id) {
     if (!id) return
     setBusy(true)
     try {
@@ -261,7 +338,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     }
   }
 
-  const message = error ?? (result ? describeCapture(result.response, lang) : null)
+  const message = error ?? (!agentMode && result ? describeCapture(result.response, lang) : null)
   const registered = result?.response.status === 'REGISTERED' ? result.response.transaction : null
 
   return (
@@ -280,23 +357,35 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
             {ui.skip}
           </button>
         ) : (
-          <button
-            type="button"
-            onClick={onOpenDashboard}
-            className="flex items-center gap-2 border border-edge px-3 py-2 text-xs text-fg-muted transition-colors hover:text-fg md:hidden"
-          >
-            <LayoutGrid className="size-4" strokeWidth={1.8} />
-            {ui.dashboard}
-          </button>
+          <span className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleSpeak}
+              aria-label={speakOn ? ui.speakOff : ui.speakOn}
+              aria-pressed={speakOn}
+              title={speakOn ? ui.speakOff : ui.speakOn}
+              className="flex items-center border border-edge px-2.5 py-2 text-fg-muted transition-colors hover:text-fg"
+            >
+              {speakOn ? <Volume2 className="size-4" strokeWidth={1.8} /> : <VolumeX className="size-4" strokeWidth={1.8} />}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenDashboard}
+              className="flex items-center gap-2 border border-edge px-3 py-2 text-xs text-fg-muted transition-colors hover:text-fg md:hidden"
+            >
+              <LayoutGrid className="size-4" strokeWidth={1.8} />
+              {ui.dashboard}
+            </button>
+          </span>
         )}
       </header>
 
       <section className="flex flex-1 flex-col items-center justify-center gap-7 px-5 py-8 text-center">
         <div className="flex flex-col items-center gap-2">
-          <span className="eyebrow">{onboarding ? ui.lastStep : ui.eyebrow}</span>
-          <h1 className="font-display text-4xl font-normal tracking-[-0.02em] text-fg">{ui.title}</h1>
+          <span className="eyebrow">{onboarding ? ui.lastStep : ui.agentEyebrow}</span>
+          <h1 className="font-display text-4xl font-normal tracking-[-0.02em] text-fg">{agentMode ? ui.agentTitle : ui.title}</h1>
           <p className="max-w-xs text-[15px] text-fg-muted">
-            {ui.subtitle}
+            {agentMode ? ui.agentSubtitle : ui.subtitle}
           </p>
         </div>
 
@@ -326,9 +415,56 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
           {phase === 'recording'
             ? ui.recording(formatElapsed(elapsed))
             : phase === 'sending'
-              ? ui.sending
+              ? agentMode ? ui.thinking : ui.sending
               : ui.tapToSpeak}
         </p>
+
+        {agentMode && agentResult && !error && (
+          <div role="status" className="flex w-full max-w-sm flex-col gap-3 text-left">
+            <div className="border border-edge bg-surface p-4">
+              {agentResult.question && (
+                <p className="font-mono text-xs text-fg-subtle">{ui.you(agentResult.question)}</p>
+              )}
+              <p className="mt-2 text-[15px] text-fg">
+                {agentResult.response.status === 'ANSWERED' ? agentResult.response.answer : ui.notUnderstoodAgent}
+              </p>
+            </div>
+            {agentResult.response.transactions.map((tx) => {
+              const undone = agentResult.undoneIds.includes(tx.id)
+              const card = describeAgentTransaction(tx, lang)
+              return (
+                <div key={tx.id} className={cn('border bg-surface p-4', undone ? 'border-edge' : 'border-data/50')}>
+                  {undone ? (
+                    <p className="text-sm text-fg">{ui.undone}</p>
+                  ) : (
+                    <>
+                      <p className="text-[15px] font-medium text-fg">{card.title}</p>
+                      {card.detail && <p className="mt-1 text-sm text-fg-muted">{card.detail}</p>}
+                      <div className="mt-4 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void undo(tx.id)}
+                          disabled={busy}
+                          className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-negative/60 disabled:opacity-60"
+                        >
+                          <Undo2 className="size-4" strokeWidth={1.8} /> {ui.undo}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void openEdit(tx.id)}
+                          disabled={busy}
+                          className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-brand/60 disabled:opacity-60"
+                        >
+                          <Pencil className="size-4" strokeWidth={1.8} /> {ui.edit}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
 
         {message && (
           <div
@@ -367,7 +503,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
               <div className="mt-4 flex gap-2">
                 <button
                   type="button"
-                  onClick={undo}
+                  onClick={() => void undo()}
                   disabled={busy}
                   className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-negative/60 disabled:opacity-60"
                 >
@@ -375,7 +511,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
                 </button>
                 <button
                   type="button"
-                  onClick={openEdit}
+                  onClick={() => void openEdit()}
                   disabled={busy}
                   className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-brand/60 disabled:opacity-60"
                 >
@@ -405,9 +541,9 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
         <input
           value={text}
           onChange={(event) => setText(event.target.value)}
-          maxLength={300}
-          placeholder={ui.placeholder}
-          aria-label={ui.typeLabel}
+          maxLength={agentMode ? 500 : 300}
+          placeholder={agentMode ? ui.agentPlaceholder : ui.placeholder}
+          aria-label={agentMode ? ui.agentTypeLabel : ui.typeLabel}
           className="min-w-0 flex-1 border border-edge bg-surface-raised px-3.5 py-3 text-base text-fg outline-none placeholder:text-fg-subtle focus:border-brand/60"
         />
         <button
@@ -427,6 +563,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
           onSaved={() => {
             setEditing(null)
             setResult(null)
+            setAgentResult(null)
             setError(null)
           }}
         />

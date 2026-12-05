@@ -179,6 +179,25 @@ export interface CaptureResponse {
   remainingToday: number | null
 }
 
+/** `POST /api/agent/text|voice`: o agente por voz respondeu (e talvez registrou transações). */
+export type AgentStatus = 'ANSWERED' | 'NOT_UNDERSTOOD' | 'LIMIT_REACHED'
+
+export interface AgentTurn {
+  role: 'USER' | 'ASSISTANT'
+  text: string
+}
+
+export interface AgentResponse {
+  status: AgentStatus
+  /** O que o Whisper ouviu (só no áudio). */
+  transcription: string | null
+  /** Resposta curta, pronta para ler em voz alta. */
+  answer: string | null
+  /** O que esta mensagem registrou, cada uma com id para Desfazer. */
+  transactions: CapturedTransaction[]
+  remainingToday: number | null
+}
+
 /** `GET /api/onboarding`: o mesmo estado do onboarding do bot, em quatro etapas. */
 export type OnboardingStep = 'LANGUAGE' | 'ACCOUNTS' | 'FIRST_TRANSACTION' | 'DONE'
 
