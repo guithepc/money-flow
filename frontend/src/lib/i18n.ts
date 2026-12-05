@@ -1,9 +1,9 @@
 import { createContext, useContext } from 'react'
 
-/** Idiomas do app: os mesmos do bot (`owner.language`). Cada tela tem seu dicionário `{ pt, en }`. */
+/** Idiomas do app (`owner.language`). Cada tela tem seu dicionário `{ pt, en }`. */
 export type Lang = 'pt' | 'en'
 
-/** Antes da pessoa escolher: português só para navegador em pt*, como o bot faz com o Telegram. */
+/** Antes da pessoa escolher: português só para navegador em pt*. */
 export function browserLang(): Lang {
   return typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('pt') ? 'pt' : 'en'
 }

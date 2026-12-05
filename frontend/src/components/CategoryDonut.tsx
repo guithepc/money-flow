@@ -62,7 +62,7 @@ export function CategoryDonut({ data, loading = false }: CategoryDonutProps) {
         <div className="flex flex-col items-center gap-2 py-10 text-center">
           <p className="text-sm text-fg-muted">Nenhum gasto registrado neste período.</p>
           <p className="font-mono text-xs text-fg-subtle">
-            Mande um áudio para o bot para ver seu primeiro gasto aqui.
+            Grave um áudio em Registrar para ver seu primeiro gasto aqui.
           </p>
         </div>
       ) : (

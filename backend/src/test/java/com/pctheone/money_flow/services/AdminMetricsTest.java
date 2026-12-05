@@ -94,7 +94,7 @@ public class AdminMetricsTest {
 
     private Integer createOwner() {
         String email = "metrics-" + UUID.randomUUID() + "@metrics.test";
-        OwnerEntity entity = ownerRepository.save(new OwnerEntity(null, "m", email, null, "x".repeat(60), null, null, null, OnboardingStepEnum.DONE, null, null, null, null));
+        OwnerEntity entity = ownerRepository.save(new OwnerEntity(null, "m", email, "x".repeat(60), null, OnboardingStepEnum.DONE, null, null, null));
         return entity.getOwnerId();
     }
 }

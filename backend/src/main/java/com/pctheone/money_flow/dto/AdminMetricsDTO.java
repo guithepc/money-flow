@@ -5,7 +5,6 @@ import java.util.List;
 //---- Global volumetry for the admin dashboard. All counts are across every owner.
 public record AdminMetricsDTO(
         long totalUsers,
-        long usersWithTelegram,
         long usersAcceptedTerms,
         long newUsers7d,
         long newUsers30d,

@@ -5,7 +5,6 @@ import type { FunnelCohort } from './types'
 const cohort: FunnelCohort = {
   week: '2026-11-23',
   signedUp: 10,
-  linkedTelegram: 8,
   finishedOnboarding: 4,
   firstTransaction: 3,
   returnedNextWeek: 1,
@@ -16,10 +15,10 @@ const cohort: FunnelCohort = {
 describe('funnelStages', () => {
   it('uses signups as base, and eligible signups for the return stage', () => {
     const stages = funnelStages(cohort)
-    expect(stages.map((s) => s.count)).toEqual([10, 8, 4, 3, 1])
-    expect(stages[2].rate).toBeCloseTo(0.4)
-    expect(stages[4].base).toBe(4)
-    expect(stages[4].rate).toBeCloseTo(0.25)
+    expect(stages.map((s) => s.count)).toEqual([10, 4, 3, 1])
+    expect(stages[1].rate).toBeCloseTo(0.4)
+    expect(stages[3].base).toBe(4)
+    expect(stages[3].rate).toBeCloseTo(0.25)
   })
 
   it('has no rate when the base is empty', () => {
@@ -33,7 +32,7 @@ describe('biggestDrop', () => {
   it('finds the stage that loses the most percentage points', () => {
     const drop = biggestDrop(funnelStages(cohort))
     expect(drop?.stage.key).toBe('finishedOnboarding')
-    expect(drop?.drop).toBeCloseTo(0.4)
+    expect(drop?.drop).toBeCloseTo(0.6)
   })
 })
 

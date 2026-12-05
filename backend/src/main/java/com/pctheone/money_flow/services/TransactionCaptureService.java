@@ -7,7 +7,7 @@ import com.pctheone.money_flow.dto.TransactionRegistrationResultDTO;
 import com.pctheone.money_flow.entities.CategoryEntity;
 import com.pctheone.money_flow.enums.CategoryTypeEnum;
 import com.pctheone.money_flow.enums.OperationTypeEnum;
-import com.pctheone.money_flow.services.telegram.OpenAITextClient;
+import com.pctheone.money_flow.services.capture.OpenAITextClient;
 import com.pctheone.money_flow.utils.Json;
 import com.pctheone.money_flow.utils.MoneyFormat;
 import org.slf4j.Logger;
@@ -24,8 +24,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-//---- A sentence ("gastei 25 no supermercado") -> registered transaction, or why not. Shared by the Telegram bot
-//---- and the PWA: each channel turns the outcome into its own reply.
+//---- A sentence ("gastei 25 no supermercado") -> registered transaction, or why not. CaptureController turns the
+//---- outcome into the PWA's reply.
 @Service
 public class TransactionCaptureService {
 

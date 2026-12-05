@@ -16,15 +16,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
-//---- Per-owner numbers (V13 trigger) against a real database: what the bot shows and accepts instead of global ids.
+//---- Per-owner numbers (V13 trigger) against a real database: shown to the user instead of global ids.
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({CategoryServiceImpl.class, AccountServiceImpl.class, TransactionsServiceImpl.class})
@@ -56,20 +54,6 @@ public class DisplayNumberTest {
     }
 
     @Test
-    void numberResolvesOnlyWithinTheOwner() {
-        Integer a = createOwner("a");
-        Integer b = createOwner("b");
-        AccountDTO nubankA = addAccount("Nubank", a);
-        addAccount("Inter", a);
-        AccountDTO nubankB = addAccount("Nubank", b);
-
-        Assertions.assertEquals(nubankA.getAccountId(), accountService.accountIdByDisplayNumber(1, a));
-        Assertions.assertEquals(nubankB.getAccountId(), accountService.accountIdByDisplayNumber(1, b));
-        ResponseStatusException e = Assertions.assertThrows(ResponseStatusException.class, () -> accountService.accountIdByDisplayNumber(2, b));
-        Assertions.assertEquals(HttpStatus.NOT_FOUND, e.getStatusCode());
-    }
-
-    @Test
     void deletedNumbersAreNeverReused() {
         Integer owner = createOwner("reuse");
         addAccount("Nubank", owner);
@@ -80,7 +64,7 @@ public class DisplayNumberTest {
     }
 
     @Test
-    void transactionsAreNumberedAndDeletedPerOwner() {
+    void transactionsAreNumberedPerOwner() {
         Integer a = createOwner("a");
         Integer b = createOwner("b");
         Integer accountA = addAccount("Nubank", a).getAccountId();
@@ -93,13 +77,6 @@ public class DisplayNumberTest {
 
         Assertions.assertEquals(List.of(1, 2), numbers(a, accountA));
         Assertions.assertEquals(List.of(1), numbers(b, accountB));
-
-        //---- b's "/deletar_transacao 2" finds nothing: number 2 only exists for a.
-        Assertions.assertTrue(transactionsService.deleteTransactionByDisplayNumber(2, b).isEmpty());
-        Assertions.assertEquals(List.of(1, 2), numbers(a, accountA));
-
-        Assertions.assertEquals("carne", transactionsService.deleteTransactionByDisplayNumber(2, a).orElseThrow().getDescription());
-        Assertions.assertEquals(List.of(1), numbers(a, accountA));
     }
 
     private List<Integer> numbers(Integer owner, Integer account) {
@@ -113,6 +90,6 @@ public class DisplayNumberTest {
 
     private Integer createOwner(String prefix) {
         String email = prefix + "-" + UUID.randomUUID() + "@display.test";
-        return ownerRepository.save(new OwnerEntity(null, prefix, email, null, "x".repeat(60), null, null, null, OnboardingStepEnum.DONE, null, null, null, null)).getOwnerId();
+        return ownerRepository.save(new OwnerEntity(null, prefix, email, "x".repeat(60), null, OnboardingStepEnum.DONE, null, null, null)).getOwnerId();
     }
 }

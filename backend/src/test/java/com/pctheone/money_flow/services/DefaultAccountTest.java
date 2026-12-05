@@ -98,6 +98,6 @@ public class DefaultAccountTest {
 
     private Integer createOwner() {
         String email = "default-" + UUID.randomUUID() + "@account.test";
-        return ownerRepository.save(new OwnerEntity(null, "default", email, null, "x".repeat(60), null, null, null, OnboardingStepEnum.DONE, null, null, null, null)).getOwnerId();
+        return ownerRepository.save(new OwnerEntity(null, "default", email, "x".repeat(60), null, OnboardingStepEnum.DONE, null, null, null)).getOwnerId();
     }
 }
