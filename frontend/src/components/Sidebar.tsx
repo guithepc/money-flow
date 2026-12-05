@@ -6,6 +6,7 @@ import {
   Settings,
   LogOut,
   Activity,
+  TrendingUp,
 } from 'lucide-react'
 import { LogoMark } from '@/components/Logo'
 import { useLanguage } from '@/lib/i18n'
@@ -16,12 +17,13 @@ const NAV: { icon: typeof LayoutGrid; view: View }[] = [
   { icon: Mic, view: 'capture' },
   { icon: LayoutGrid, view: 'dashboard' },
   { icon: Wallet, view: 'accounts' },
+  { icon: TrendingUp, view: 'investments' },
   { icon: BarChart3, view: 'reports' },
 ]
 
 const LABELS = {
-  pt: { capture: 'Registrar', dashboard: 'Dashboard', accounts: 'Contas', reports: 'Relatórios', settings: 'Configurações', admin: 'Admin', logout: 'Sair' },
-  en: { capture: 'Register', dashboard: 'Dashboard', accounts: 'Accounts', reports: 'Reports', settings: 'Settings', admin: 'Admin', logout: 'Log out' },
+  pt: { capture: 'Registrar', dashboard: 'Dashboard', accounts: 'Contas', investments: 'Investimentos', reports: 'Relatórios', settings: 'Configurações', admin: 'Admin', logout: 'Sair' },
+  en: { capture: 'Register', dashboard: 'Dashboard', accounts: 'Accounts', investments: 'Investments', reports: 'Reports', settings: 'Settings', admin: 'Admin', logout: 'Log out' },
 } as const
 
 interface SidebarProps {
