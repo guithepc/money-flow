@@ -89,8 +89,8 @@ export function ActivationFunnel() {
             )}
           </div>
           <p className="text-[12px] text-fg-subtle">
-            Cada etapa conta quem chegou nela, sobre o total de cadastros. Pelo PWA dá pra concluir o onboarding sem
-            vincular o Telegram, então as etapas não são aninhadas.
+            Cada etapa conta quem chegou nela, sobre o total de cadastros. Dá pra pular o 1º gasto do onboarding e
+            registrar depois, então as etapas não são aninhadas.
           </p>
         </div>
       )}

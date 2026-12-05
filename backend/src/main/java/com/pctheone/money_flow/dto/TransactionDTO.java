@@ -19,6 +19,6 @@ public class TransactionDTO {
     private OperationTypeEnum operationType;
     private CurrencyEnum currency;
     private Integer categoryId;
-    //---- Per-owner number shown by the bot. id stays the key for the API.
+    //---- Per-owner number (1, 2, 3...). id stays the key for the API.
     private Integer displayNumber;
 }

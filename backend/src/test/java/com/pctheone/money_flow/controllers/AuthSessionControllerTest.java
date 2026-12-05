@@ -1,7 +1,6 @@
 package com.pctheone.money_flow.controllers;
 
 import com.pctheone.money_flow.services.AuthService;
-import com.pctheone.money_flow.services.telegram.TelegramApiClient;
 import com.pctheone.money_flow.utils.LegalTerms;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
@@ -17,14 +16,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.Date;
-import java.util.HexFormat;
 import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -32,11 +27,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-//---- HTTP contract of the persistent session (#24): login cookie, refresh rotation, logout, expired access token,
-//---- and the password reset (#26) ending the refresh sessions too.
+//---- HTTP contract of the persistent session (#24): login cookie, refresh rotation, logout, expired access token.
 @SpringBootTest(properties = {
-        "telegram.bot-token=test-token",
-        "telegram.webhook-secret=test-secret",
         "jwt.secret=" + AuthSessionControllerTest.JWT_SECRET,
         "jwt.expiration=3600000",
         "app.cors.allowed-origins=http://localhost:5173"
@@ -46,9 +38,6 @@ public class AuthSessionControllerTest {
 
     static final String JWT_SECRET = "tmpGFRC21ovxZhKhbd11YOC3Kw8YDyg5KcBb1dlMY0c=";
     static final String PASSWORD = "coxinha123";
-
-    @MockitoBean
-    TelegramApiClient telegramApiClient;
 
     @Autowired
     MockMvc mockMvc;
@@ -160,28 +149,6 @@ public class AuthSessionControllerTest {
 
         mockMvc.perform(post("/api/auth/refresh").cookie(cookie))
                 .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void passwordResetRevokesEveryRefreshSession() throws Exception {
-        Cookie first = refreshCookie(login());
-        Cookie second = refreshCookie(login());
-
-        String resetToken = "reset-" + UUID.randomUUID();
-        String resetHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(resetToken.getBytes(StandardCharsets.UTF_8)));
-        jdbcTemplate.update("INSERT INTO password_reset_token (owner_id, token_hash, expires_at) VALUES (?, ?, now() + interval '30 minutes')",
-                ownerId, resetHash);
-        mockMvc.perform(post("/api/auth/password-reset/confirm")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"token\":\"" + resetToken + "\",\"newPassword\":\"new-password-123\"}"))
-                .andExpect(status().isNoContent());
-
-        mockMvc.perform(post("/api/auth/refresh").cookie(first))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(post("/api/auth/refresh").cookie(second))
-                .andExpect(status().isUnauthorized());
-        Assertions.assertEquals(0, jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM refresh_token WHERE owner_id = ? AND revoked_at IS NULL", Integer.class, ownerId));
     }
 
     @Test

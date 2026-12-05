@@ -12,7 +12,7 @@ export interface FunnelStage {
 
 /**
  * Etapas do funil de ativação (PCT-67), na ordem do produto. Cada etapa conta os usuários da coorte que
- * chegaram nela, independente das outras: com o onboarding do PWA dá pra terminar sem vincular o Telegram.
+ * chegaram nela, independente das outras: dá pra pular o 1º gasto do onboarding e registrar depois.
  */
 export function funnelStages(cohort: FunnelCohort): FunnelStage[] {
   const ofSignups = (key: string, label: string, count: number): FunnelStage => ({
@@ -24,7 +24,6 @@ export function funnelStages(cohort: FunnelCohort): FunnelStage[] {
   })
   return [
     ofSignups('signedUp', 'Cadastrou', cohort.signedUp),
-    ofSignups('linkedTelegram', 'Vinculou Telegram', cohort.linkedTelegram),
     ofSignups('finishedOnboarding', 'Terminou onboarding', cohort.finishedOnboarding),
     ofSignups('firstTransaction', '1ª transação', cohort.firstTransaction),
     {

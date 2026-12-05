@@ -3,7 +3,6 @@ package com.pctheone.money_flow.services;
 import com.pctheone.money_flow.entities.OwnerEntity;
 import com.pctheone.money_flow.exceptions.TermsNotAcceptedException;
 import com.pctheone.money_flow.repositories.OwnerRepository;
-import com.pctheone.money_flow.services.telegram.TelegramApiClient;
 import com.pctheone.money_flow.utils.LegalTerms;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -11,21 +10,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.UUID;
 
 //---- Consent on sign-up and acceptance by existing owners (#28).
 @SpringBootTest(properties = {
-        "telegram.bot-token=test-token",
-        "telegram.webhook-secret=test-secret",
         "jwt.secret=tmpGFRC21ovxZhKhbd11YOC3Kw8YDyg5KcBb1dlMY0c=",
         "jwt.expiration=3600000"
 })
 public class TermsAcceptanceIntegrationTest {
-
-    @MockitoBean
-    TelegramApiClient telegramApiClient;
 
     @Autowired
     OwnerService ownerService;

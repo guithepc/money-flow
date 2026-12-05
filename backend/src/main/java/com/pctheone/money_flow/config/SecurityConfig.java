@@ -24,7 +24,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/auth/**", "/api/integration/**").permitAll()
+                        .requestMatchers("/api/auth/**").permitAll()
                         //---- Errors thrown by controllers are forwarded here without the JWT filter;
                         //---- without this a 400/403/404 reaches the client as 401 and logs the user out.
                         .requestMatchers("/error").permitAll()

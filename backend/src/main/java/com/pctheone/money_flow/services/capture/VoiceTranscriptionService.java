@@ -1,4 +1,4 @@
-package com.pctheone.money_flow.services.telegram;
+package com.pctheone.money_flow.services.capture;
 
 import com.openai.client.OpenAIClient;
 import com.openai.models.audio.transcriptions.TranscriptionCreateParams;
@@ -12,24 +12,17 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-//---- Transcribes a voice message with Whisper: a Telegram file (bot and onboarding) or bytes uploaded by the PWA.
+//---- Transcribes a voice note recorded and uploaded by the PWA with Whisper.
 @Service
 public class VoiceTranscriptionService {
 
     private static final Logger log = LoggerFactory.getLogger(VoiceTranscriptionService.class);
 
-    @Autowired
-    TelegramApiClient telegramApiClient;
-
     @Lazy
     @Autowired
     OpenAIClient openAIClient;
 
-    public String transcribe(String fileId) throws IOException, InterruptedException {
-        return transcribe(telegramApiClient.downloadFile(fileId), ".ogg");
-    }
-
-    //---- The extension tells the API the format: Telegram sends .ogg, Safari on iPhone records .mp4, Chrome .webm.
+    //---- The extension tells the API the format: Safari on iPhone records .mp4, Chrome .webm.
     public String transcribe(byte[] audio, String extension) throws IOException {
         Path tempFile = Files.createTempFile("voice_", extension);
         try {

@@ -16,16 +16,10 @@ public class OwnerProfileTest {
     OwnerRepository ownerRepository = Mockito.mock(OwnerRepository.class);
 
     @Test
-    void profileReportsLinkedTelegram(){
-        OwnerProfileDTO profile = serviceWith(owner(123L)).getProfile(1);
+    void profileReportsNameAndEmail(){
+        OwnerProfileDTO profile = serviceWith(owner()).getProfile(1);
         Assertions.assertEquals("Gui", profile.getName());
         Assertions.assertEquals("gui@test.com", profile.getEmail());
-        Assertions.assertTrue(profile.isTelegramLinked());
-    }
-
-    @Test
-    void profileReportsUnlinkedTelegram(){
-        Assertions.assertFalse(serviceWith(owner(null)).getProfile(1).isTelegramLinked());
     }
 
     @Test
@@ -39,8 +33,8 @@ public class OwnerProfileTest {
 
     @Test
     void profileReportsAdminFromEnv(){
-        Assertions.assertFalse(serviceWith(owner(1L)).getProfile(1).isAdmin());
-        Assertions.assertTrue(serviceWith(owner(1L), new AdminAccess("1")).getProfile(1).isAdmin());
+        Assertions.assertFalse(serviceWith(owner()).getProfile(1).isAdmin());
+        Assertions.assertTrue(serviceWith(owner(), new AdminAccess("1")).getProfile(1).isAdmin());
     }
 
     private OwnerServiceImpl serviceWith(OwnerEntity owner){
@@ -55,12 +49,11 @@ public class OwnerProfileTest {
         return service;
     }
 
-    private OwnerEntity owner(Long chatId){
+    private OwnerEntity owner(){
         OwnerEntity owner = new OwnerEntity();
         owner.setOwnerId(1);
         owner.setName("Gui");
         owner.setEmail("gui@test.com");
-        owner.setTelegramChatId(chatId);
         return owner;
     }
 }

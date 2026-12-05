@@ -24,8 +24,6 @@ public interface TransactionsRepository extends JpaRepository<TransactionsEntity
     @Query("SELECT t FROM TransactionsEntity t WHERE t.transactionsId = :id")
     Optional<TransactionsEntity> findByIdForUpdate(@Param("id") Integer id);
 
-    Optional<TransactionsEntity> findByOwnerOwnerIdAndDisplayNumber(Integer ownerId, Integer displayNumber);
-
     //---- Data export: every transaction of the owner, oldest first.
     List<TransactionsEntity> findByOwnerOwnerIdOrderByTimestampAscTransactionsIdAsc(Integer ownerId);
 

@@ -85,11 +85,10 @@ export interface TransactionUpdate {
   amount: number
 }
 
-/** OwnerProfileDTO { name, email, telegramLinked, termsAccepted } */
+/** OwnerProfileDTO { name, email, termsAccepted, admin } */
 export interface OwnerProfile {
   name: string
   email: string
-  telegramLinked: boolean
   /** false até o usuário aceitar a versão atual dos termos/política. */
   termsAccepted: boolean
   /** true para owners em app.admin-owner-ids; libera a aba Admin (volumetria). */
@@ -99,7 +98,6 @@ export interface OwnerProfile {
 /** AdminMetricsDTO — volumetria global, só para admins. */
 export interface AdminMetrics {
   totalUsers: number
-  usersWithTelegram: number
   usersAcceptedTerms: number
   newUsers7d: number
   newUsers30d: number
@@ -121,7 +119,6 @@ export interface AdminMetrics {
 export interface FunnelCohort {
   week: string | null
   signedUp: number
-  linkedTelegram: number
   finishedOnboarding: number
   firstTransaction: number
   /** Registrou transação entre o 7º e o 14º dia após o cadastro (só conta quem já tem 14 dias). */
@@ -136,11 +133,6 @@ export interface FunnelCohort {
 export interface AdminFunnel {
   total: FunnelCohort
   weeks: FunnelCohort[]
-}
-
-/** TelegramInviteResponseDTO { link: String } — deep link para conectar o bot. */
-export interface TelegramInvite {
-  link: string
 }
 
 /** Intervalo de datas ISO (yyyy-mm-dd) usado nas queries de agregação. */
@@ -179,7 +171,7 @@ export interface CaptureResponse {
   remainingToday: number | null
 }
 
-/** `GET /api/onboarding`: o mesmo estado do onboarding do bot, em quatro etapas. */
+/** `GET /api/onboarding`: o estado do onboarding, em quatro etapas. */
 export type OnboardingStep = 'LANGUAGE' | 'ACCOUNTS' | 'FIRST_TRANSACTION' | 'DONE'
 
 export interface OnboardingStatus {

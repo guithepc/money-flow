@@ -45,8 +45,8 @@ const LANGUAGES: { code: Lang; flag: string; label: string }[] = [
 ]
 
 /**
- * Primeiro acesso pelo PWA, no mesmo estado do onboarding do bot: idioma → contas → categorias → primeiro gasto.
- * Retoma de onde a pessoa parou (aqui ou no Telegram).
+ * Primeiro acesso pelo PWA: idioma → contas → categorias → primeiro gasto.
+ * Retoma de onde a pessoa parou.
  */
 export function Onboarding({ initial, onDone }: { initial: OnboardingStatus; onDone: () => void }) {
   const { lang, setLang } = useLanguage()

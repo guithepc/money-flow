@@ -2,7 +2,7 @@ package com.pctheone.money_flow.utils;
 
 import tools.jackson.databind.ObjectMapper;
 
-//---- Single shared ObjectMapper (thread-safe once configured) for bot/GPT JSON and the onboarding draft.
+//---- Single shared ObjectMapper (thread-safe once configured) for the GPT parser's JSON.
 public final class Json {
 
     private Json() {

@@ -49,7 +49,7 @@ public class TransactionRepositoryTest {
     @BeforeEach
     void setUp() {
         String email = "repo-" + UUID.randomUUID() + "@repository.test";
-        owner = ownerRepository.save(new OwnerEntity(null, "repo", email, null, "x".repeat(60), null, null, null, OnboardingStepEnum.DONE, null, null, null, null)).getOwnerId();
+        owner = ownerRepository.save(new OwnerEntity(null, "repo", email, "x".repeat(60), null, OnboardingStepEnum.DONE, null, null, null)).getOwnerId();
         account = accountService.addAccount("Nubank", new BigDecimal("100"), CurrencyEnum.BRL, owner).getAccountId();
         category = categoryService.addCategory("mercado", CategoryTypeEnum.EXPENSE, owner).getCategory().getCategoryId();
     }

@@ -57,7 +57,7 @@ public class AuthService {
 
     //---- termsVersion is the version the user accepted on the sign-up form (validated by the caller).
     public Optional<Integer> register(String name, String email, String pass, String termsVersion){
-        OwnerEntity owner = ownerRepository.save(new OwnerEntity(null, name, email, null, this.encodePassword(pass), null, null, null, OnboardingStepEnum.LANGUAGE, null, null, LocalDateTime.now(), termsVersion));
+        OwnerEntity owner = ownerRepository.save(new OwnerEntity(null, name, email, this.encodePassword(pass), null, OnboardingStepEnum.LANGUAGE, null, LocalDateTime.now(), termsVersion));
         return Optional.of(owner.getOwnerId());
     }
 
@@ -86,8 +86,7 @@ public class AuthService {
                     .getPayload();
 
             Integer ownerId = Integer.valueOf(claims.getSubject());
-            //---- PK lookup per request: a password reset ends every session issued before it
-            //---- (the refresh tokens are revoked by PasswordResetService at the same time).
+            //---- PK lookup per request: a password change (password_changed_at) ends every session issued before it.
             Optional<OwnerEntity> owner = ownerRepository.findById(ownerId);
             if (owner.isEmpty() || issuedBeforePasswordChange(claims.getIssuedAt(), owner.get().getPasswordChangedAt()))
                 return Optional.empty();
@@ -98,7 +97,7 @@ public class AuthService {
     }
 
     //---- iat has second precision and password_changed_at is truncated to seconds: a token issued in the same
-    //---- second as the reset (the login right after it) is accepted.
+    //---- second as the change (the login right after it) is accepted.
     private boolean issuedBeforePasswordChange(Date issuedAt, LocalDateTime passwordChangedAt) {
         if (passwordChangedAt == null)
             return false;

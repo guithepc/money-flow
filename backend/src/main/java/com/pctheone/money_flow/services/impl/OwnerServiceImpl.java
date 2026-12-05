@@ -4,7 +4,6 @@ import com.pctheone.money_flow.dto.OwnerDataExportDTO;
 import com.pctheone.money_flow.dto.OwnerProfileDTO;
 import com.pctheone.money_flow.entities.OwnerEntity;
 import com.pctheone.money_flow.entities.TransactionsEntity;
-import com.pctheone.money_flow.enums.LanguageEnum;
 import com.pctheone.money_flow.exceptions.InvalidCredentialsException;
 import com.pctheone.money_flow.exceptions.TermsNotAcceptedException;
 import com.pctheone.money_flow.exceptions.WrongPasswordException;
@@ -15,32 +14,22 @@ import com.pctheone.money_flow.repositories.RecurringPaymentRepository;
 import com.pctheone.money_flow.repositories.TransactionsRepository;
 import com.pctheone.money_flow.services.AuthService;
 import com.pctheone.money_flow.services.OwnerService;
-import com.pctheone.money_flow.services.telegram.BotMessages;
-import com.pctheone.money_flow.services.telegram.TelegramReplySender;
 import com.pctheone.money_flow.utils.LegalTerms;
 import com.pctheone.money_flow.utils.PasswordPolicy;
 import jakarta.transaction.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 @Service
 public class OwnerServiceImpl implements OwnerService {
 
     private static final Logger log = LoggerFactory.getLogger(OwnerServiceImpl.class);
-
-    //---- Long enough to switch to the phone and open Telegram.
-    static final int INVITE_TTL_MINUTES = 15;
-
-    @Value("${telegram.bot-username:}")
-    private String telegramBotUsername;
 
     @Autowired
     OwnerRepository ownerRepository;
@@ -64,12 +53,6 @@ public class OwnerServiceImpl implements OwnerService {
     @Autowired
     CategoryRepository categoryRepository;
 
-    @Autowired
-    TelegramReplySender replySender;
-
-    @Autowired
-    BotMessages messages;
-
     @Override
     public Optional<Integer> registerOwner(String name, String email, String pass, String acceptedTermsVersion) {
         requireCurrentTerms(acceptedTermsVersion);
@@ -86,7 +69,7 @@ public class OwnerServiceImpl implements OwnerService {
     public OwnerProfileDTO getProfile(Integer ownerId) {
         OwnerEntity owner = ownerRepository.findById(ownerId)
                 .orElseThrow(() -> new InvalidCredentialsException("Owner not found"));
-        return new OwnerProfileDTO(owner.getName(), owner.getEmail(), owner.getTelegramChatId() != null,
+        return new OwnerProfileDTO(owner.getName(), owner.getEmail(),
                 LegalTerms.isCurrent(owner.getTermsVersion()), adminAccess.isAdmin(ownerId));
     }
 
@@ -104,25 +87,17 @@ public class OwnerServiceImpl implements OwnerService {
     }
 
     //---- Deletes everything of the owner in one transaction. Order follows the foreign keys:
-    //---- transactions -> recurring payments -> accounts / categories -> owner. refresh_token, voice_usage and
-    //---- password_reset_token reference owner with ON DELETE CASCADE and go with the owner row.
-    //---- telegram_processed_update holds only update ids (no owner link, no content) and expires by itself after 7 days.
+    //---- transactions -> recurring payments -> accounts / categories -> owner. refresh_token and voice_usage
+    //---- reference owner with ON DELETE CASCADE and go with the owner row.
     @Override
     @Transactional
     public void deleteOwner(Integer ownerId, String password) {
-        //---- Row lock first: a bot update of this owner, or a row referencing it, waits for the deletion to finish.
+        //---- Row lock first: a request of this owner, or a row referencing it, waits for the deletion to finish.
         OwnerEntity owner = ownerRepository.findByIdForUpdate(ownerId)
                 .orElseThrow(() -> new InvalidCredentialsException("Owner not found"));
         if (!authService.passwordMatches(owner, password)) {
             log.info("Account deletion rejected for owner {}: wrong password", ownerId);
             throw new WrongPasswordException("Wrong password");
-        }
-
-        //---- Farewell queued while the chat is still linked. TelegramReplySender delivers it only after the commit,
-        //---- so nobody is told their data is gone if the deletion rolls back.
-        if (owner.getTelegramChatId() != null) {
-            LanguageEnum language = LanguageEnum.resolve(owner.getLanguage(), null);
-            replySender.send(owner.getTelegramChatId(), messages.get(language, "account.deletedFarewell"));
         }
 
         int transactions = transactionsRepository.deleteAllByOwnerId(ownerId);
@@ -141,8 +116,7 @@ public class OwnerServiceImpl implements OwnerService {
         OwnerEntity owner = ownerRepository.findById(ownerId)
                 .orElseThrow(() -> new InvalidCredentialsException("Owner not found"));
 
-        OwnerDataExportDTO.Profile profile = new OwnerDataExportDTO.Profile(owner.getName(), owner.getEmail(),
-                owner.getTelegramChatId(), owner.getLanguage(),
+        OwnerDataExportDTO.Profile profile = new OwnerDataExportDTO.Profile(owner.getName(), owner.getEmail(), owner.getLanguage(),
                 owner.getOnboardingStep() != null ? owner.getOnboardingStep().name() : null,
                 owner.getTermsAcceptedAt(), owner.getTermsVersion());
 
@@ -182,42 +156,5 @@ public class OwnerServiceImpl implements OwnerService {
             throw new TermsNotAcceptedException("Terms of use and privacy policy must be accepted");
         if (!LegalTerms.isCurrent(termsVersion))
             throw new TermsNotAcceptedException("Outdated terms version: " + termsVersion);
-    }
-
-    @Override
-    public String generateTelegramInvite(Integer ownerId) {
-        OwnerEntity owner = ownerRepository.findById(ownerId)
-                .orElseThrow(() -> new InvalidCredentialsException("Owner not found"));
-
-        UUID inviteUuid = UUID.randomUUID();
-        owner.setInviteUuid(inviteUuid);
-        owner.setInviteExpireDate(LocalDateTime.now().plusMinutes(INVITE_TTL_MINUTES));
-        ownerRepository.save(owner);
-
-        log.info("Telegram invite generated for owner {}", ownerId);
-        return "https://t.me/" + telegramBotUsername + "?start=" + inviteUuid;
-    }
-
-    @Override
-    public boolean linkTelegramChat(UUID inviteUuid, Long chatId) {
-        Optional<OwnerEntity> ownerOpt = ownerRepository.findByInviteUuid(inviteUuid);
-        if (ownerOpt.isEmpty()) {
-            log.info("Telegram invite not found for uuid {}", inviteUuid);
-            return false;
-        }
-
-        OwnerEntity owner = ownerOpt.get();
-        if (owner.getInviteExpireDate() == null || owner.getInviteExpireDate().isBefore(LocalDateTime.now())) {
-            log.info("Telegram invite expired for owner {}", owner.getOwnerId());
-            return false;
-        }
-
-        owner.setTelegramChatId(chatId);
-        owner.setInviteUuid(null);
-        owner.setInviteExpireDate(null);
-        ownerRepository.save(owner);
-
-        log.info("Telegram chat {} linked to owner {}", chatId, owner.getOwnerId());
-        return true;
     }
 }

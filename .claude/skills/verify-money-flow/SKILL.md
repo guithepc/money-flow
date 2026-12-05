@@ -5,7 +5,7 @@ description: Prove a Money Flow change in the real app (not only tests) - start 
 
 # Verify Money Flow
 
-The product target is the PWA (site saved to the iPhone home screen from Safari), not the Telegram bot.
+The product is the PWA (site saved to the iPhone home screen from Safari).
 Nothing goes to production from here: production deploys are Guilherme's, after he validates locally.
 
 ## 1. Start the app
@@ -18,7 +18,7 @@ scripts/dev-pwa.sh --no-tunnel  # localhost only
 - Separate database `money_flow_pwa` (never the developer's `money_flow`). Kept between runs.
 - Demo user `demo@moneyflow.local`, password in `.dev-logs/demo-password.txt`, with Nubank (R$ 500), Inter (R$ 1.000)
   and the base categories. Web sign-up doesn't create accounts yet (PCT-82), so use this user.
-- Real OpenAI (key from `.env`). Telegram calls go nowhere on purpose (`telegram.url` points at a dead port).
+- Real OpenAI (key from `.env`).
 - Logs: `.dev-logs/backend.log`, `frontend.log`, `ngrok.log`. Ctrl+C (or SIGTERM) stops everything.
 - Run it in the background from an agent, then wait for "Abra no iPhone" in its output.
 

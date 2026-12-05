@@ -3,7 +3,7 @@
 Usage (from the repo root, with OPENAI_API_KEY in .env):
     set -a; . ./.env; set +a; python3 backend/eval/voice-parser/run.py [--repeats 3]
 
-Scored the way the backend handles the answer (TelegramBotServices.proccessTranscriptedMessage):
+Scored the way the backend handles the answer (TransactionCaptureService.register):
 a category outside the list is offered for creation (same as CATEGORY_NOT_FOUND), a category of the
 other type is refused (CATEGORY_TYPE_MISMATCH), and a missing,
 zero or non-Brazilian amount is refused (same as NOT_UNDERSTOOD).
@@ -26,7 +26,7 @@ def build_prompt(fixture):
         return "".join(f"- {name}\n" for name, k in fixture["categories"] if k == kind) or "(nenhuma)\n"
     accs = "".join(f"ID: {pk} - {name} - {amount}\n" for pk, name, amount in fixture["accounts"])
     prompt = PROMPT.read_text(encoding="utf-8")
-    for part in (cats("EXPENSE"), cats("INCOME"), accs):  # same order as TelegramBotServices.parseAndRegister
+    for part in (cats("EXPENSE"), cats("INCOME"), accs):  # same order as TransactionCaptureService.capture
         prompt = prompt.replace("%s", part, 1)
     return prompt
 

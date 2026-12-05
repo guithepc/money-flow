@@ -122,13 +122,6 @@ public class AccountServiceImpl implements AccountService {
     }
 
     @Override
-    public Integer accountIdByDisplayNumber(Integer displayNumber, Integer ownerId) {
-        return accountRepository.findByOwnerOwnerIdAndDisplayNumber(ownerId, displayNumber)
-                .map(AccountEntity::getAccountId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
-    }
-
-    @Override
     public Optional<Integer> defaultAccountId(Integer ownerId) {
         return accountRepository.findMostUsedAccountId(ownerId);
     }

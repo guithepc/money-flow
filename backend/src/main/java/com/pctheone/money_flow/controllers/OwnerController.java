@@ -3,7 +3,6 @@ package com.pctheone.money_flow.controllers;
 import com.pctheone.money_flow.dto.DeleteOwnerRequestDTO;
 import com.pctheone.money_flow.dto.OwnerDataExportDTO;
 import com.pctheone.money_flow.dto.OwnerProfileDTO;
-import com.pctheone.money_flow.dto.TelegramInviteResponseDTO;
 import com.pctheone.money_flow.dto.TermsAcceptanceRequestDTO;
 import com.pctheone.money_flow.services.OwnerService;
 import org.slf4j.Logger;
@@ -38,14 +37,6 @@ public class OwnerController {
     public ResponseEntity<OwnerProfileDTO> me(){
         Integer ownerId = (Integer) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         return ResponseEntity.ok(ownerService.getProfile(ownerId));
-    }
-
-    @PostMapping("/telegram-invite")
-    public ResponseEntity<TelegramInviteResponseDTO> telegramInvite(){
-        Integer ownerId = (Integer) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        log.info("Telegram invite requested by owner {}", ownerId);
-        String link = ownerService.generateTelegramInvite(ownerId);
-        return ResponseEntity.ok(new TelegramInviteResponseDTO(link));
     }
 
     @PostMapping("/terms-acceptance")
