@@ -85,6 +85,7 @@ class CdiCalculatorTest {
         CdiCalculator.Result r = CdiCalculator.value(flows, new BigDecimal("100"), false, OCTOBER_2025, NOV_1);
         Assertions.assertEquals(new BigDecimal("0.00"), r.gross());
         Assertions.assertEquals(new BigDecimal("0.00"), r.principal());
+        Assertions.assertTrue(r.overdrawn().compareTo(new BigDecimal("3990")) > 0);
     }
 
     @Test

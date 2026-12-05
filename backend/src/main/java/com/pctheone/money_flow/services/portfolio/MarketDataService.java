@@ -7,7 +7,6 @@ import com.pctheone.money_flow.repositories.MarketRateRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
@@ -26,6 +25,8 @@ import java.util.TreeMap;
 //---- - BTC in EUR and BRL: Binance public ticker (no key), CoinGecko as fallback;
 //---- - EUR/BRL: Central Bank PTAX (SGS series 21619, euro sell rate);
 //---- - daily CDI: Central Bank SGS series 12 (% per business day).
+//---- No method here is transactional on purpose: each repository save commits on its own, so a slow API call
+//---- never holds a pooled connection while it downloads.
 @Slf4j
 @Service
 public class MarketDataService {
@@ -60,7 +61,6 @@ public class MarketDataService {
     }
 
     //---- True when the BTC quote was refreshed; false keeps the last stored one.
-    @Transactional
     public boolean refreshBtc() {
         Instant now = clock.instant();
         try {
@@ -85,7 +85,6 @@ public class MarketDataService {
         }
     }
 
-    @Transactional
     public boolean refreshEurBrl() {
         try {
             JsonNode last = http.getJson(SGS.formatted(21619) + "/ultimos/1?formato=json", Map.of()).path(0);
@@ -100,7 +99,6 @@ public class MarketDataService {
 
     //---- Makes sure every published CDI from `from` up to today is stored: fills the gap before the oldest
     //---- stored day (a contribution dated in the past) and after the newest (new business days).
-    @Transactional
     public void ensureCdiSince(LocalDate from) {
         LocalDate today = LocalDate.now(clock);
         Optional<LocalDate> oldest = cdiDailyRateRepository.findTopByOrderByRateDateAsc().map(CdiDailyRateEntity::getRateDate);

@@ -31,8 +31,10 @@ public final class CdiCalculator {
     }
 
     //---- gross: what the position is worth before tax; principal: money still invested (after withdrawals);
-    //---- incomeTax: estimated regressive IR on the remaining income (zero when tax exempt).
-    public record Result(BigDecimal gross, BigDecimal principal, BigDecimal incomeTax, LocalDate lastRateDate) {
+    //---- incomeTax: estimated regressive IR on the remaining income (zero when tax exempt);
+    //---- overdrawn: what withdrawals took beyond what the position held at the time (should be zero).
+    public record Result(BigDecimal gross, BigDecimal principal, BigDecimal incomeTax, LocalDate lastRateDate,
+                         BigDecimal overdrawn) {
         public BigDecimal net() {
             return gross.subtract(incomeTax);
         }
@@ -58,6 +60,7 @@ public final class CdiCalculator {
         ordered.sort(Comparator.comparing(Flow::date).thenComparing(f -> f.kind() == MovementKindEnum.WITHDRAWAL));
 
         List<Lot> lots = new ArrayList<>();
+        BigDecimal overdrawn = BigDecimal.ZERO;
         for (Flow flow : ordered) {
             if (flow.date().isAfter(valuationDate)) {
                 continue;
@@ -66,7 +69,7 @@ public final class CdiCalculator {
             if (flow.kind() == MovementKindEnum.CONTRIBUTION) {
                 lots.add(new Lot(flow.date(), flow.amount().divide(idx, MC), flow.amount()));
             } else {
-                withdraw(lots, flow.amount(), idx);
+                overdrawn = overdrawn.add(withdraw(lots, flow.amount(), idx));
             }
         }
 
@@ -85,10 +88,11 @@ public final class CdiCalculator {
             }
         }
         LocalDate lastRateDate = index.isEmpty() ? null : index.lastKey();
-        return new Result(money(gross), money(principal), money(tax), lastRateDate);
+        return new Result(money(gross), money(principal), money(tax), lastRateDate, money(overdrawn));
     }
 
-    private static void withdraw(List<Lot> lots, BigDecimal amount, BigDecimal idx) {
+    //---- Returns what could not be taken because the position did not hold it.
+    private static BigDecimal withdraw(List<Lot> lots, BigDecimal amount, BigDecimal idx) {
         BigDecimal remaining = amount;
         while (remaining.signum() > 0 && !lots.isEmpty()) {
             Lot oldest = lots.getFirst();
@@ -103,6 +107,7 @@ public final class CdiCalculator {
                 remaining = BigDecimal.ZERO;
             }
         }
+        return remaining;
     }
 
     //---- index.get(d) = product of the daily factors of every rate dated on or before d.

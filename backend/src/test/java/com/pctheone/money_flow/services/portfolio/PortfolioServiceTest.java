@@ -181,6 +181,39 @@ class PortfolioServiceTest {
     }
 
     @Test
+    void aSaleDatedBeforeTheBuyIsRefused() {
+        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, null, null, null)).positionId();
+        portfolio.addMovement(owner, btc, contribution("2025-10-10", "5000", "1"));
+        ResponseStatusException e = Assertions.assertThrows(ResponseStatusException.class,
+                () -> portfolio.addMovement(owner, btc, withdrawal("2025-10-01", "2500", "0.5")));
+        Assertions.assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
+        Assertions.assertEquals(new BigDecimal("1.00000000"), portfolio.summary(owner).positions().getFirst().quantity());
+    }
+
+    @Test
+    void deletingABuyThatLaterSalesNeedIsRefused() {
+        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, null, null, null)).positionId();
+        Integer buy = portfolio.addMovement(owner, btc, contribution("2025-10-01", "5000", "1")).movementId();
+        portfolio.addMovement(owner, btc, withdrawal("2025-10-10", "2500", "0.5"));
+        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.deleteMovement(owner, buy));
+        Assertions.assertEquals(2, portfolio.movementsOf(owner, btc).size());
+    }
+
+    @Test
+    void cdiWithdrawalBeyondTheBalanceIsRefusedButRoundingIsTolerated() {
+        Integer cdb = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.CDI, "CDB", null, new BigDecimal("100"), false)).positionId();
+        Integer in = portfolio.addMovement(owner, cdb, contribution("2025-10-01", "1000", null)).movementId();
+        //---- Worth 1,012.76 on 01/11: R$ 0.50 over is rounding against the bank, R$ 50 over is a mistake.
+        Assertions.assertThrows(ResponseStatusException.class,
+                () -> portfolio.addMovement(owner, cdb, withdrawal("2025-11-01", "1062.76", null)));
+        Integer out = portfolio.addMovement(owner, cdb, withdrawal("2025-11-01", "1013.26", null)).movementId();
+        Assertions.assertEquals(new BigDecimal("0.00"), portfolio.summary(owner).positions().getFirst().currentValue());
+        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.deleteMovement(owner, in));
+        portfolio.deleteMovement(owner, out);
+        portfolio.deleteMovement(owner, in);
+    }
+
+    @Test
     void invalidInputIsRejected() {
         Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.createPosition(owner,
                 new PortfolioPositionRequestDTO(AssetTypeEnum.CDI, "CDB", null, null, false)));
@@ -237,9 +270,18 @@ class PortfolioServiceTest {
                 qty == null ? null : new BigDecimal(qty));
     }
 
+    private static PortfolioMovementRequestDTO withdrawal(String date, String amount, String qty) {
+        return new PortfolioMovementRequestDTO(MovementKindEnum.WITHDRAWAL, LocalDate.parse(date), new BigDecimal(amount),
+                qty == null ? null : new BigDecimal(qty));
+    }
+
+    //---- Setters instead of the all-args constructor, which changes when the Telegram columns go away.
     private Integer createOwner(String prefix) {
-        String email = prefix + "-" + UUID.randomUUID() + "@portfolio.test";
-        OwnerEntity entity = ownerRepository.save(new OwnerEntity(null, prefix, email, null, "x".repeat(60), null, null, null, OnboardingStepEnum.DONE, null, null, null, null));
-        return entity.getOwnerId();
+        OwnerEntity owner = new OwnerEntity();
+        owner.setName(prefix);
+        owner.setEmail(prefix + "-" + UUID.randomUUID() + "@portfolio.test");
+        owner.setPasswordHash("x".repeat(60));
+        owner.setOnboardingStep(OnboardingStepEnum.DONE);
+        return ownerRepository.save(owner).getOwnerId();
     }
 }

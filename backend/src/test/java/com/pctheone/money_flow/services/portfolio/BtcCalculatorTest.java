@@ -46,4 +46,14 @@ class BtcCalculatorTest {
         Assertions.assertEquals(0, r.quantity().signum());
         Assertions.assertEquals(0, r.cost().signum());
     }
+
+    @Test
+    void oversellIsFoundInDateOrder() {
+        Assertions.assertTrue(BtcCalculator.firstOversell(List.of(
+                buy("2025-01-10", "1000", "0.01"),
+                sell("2025-01-10", "900", "0.01"))).isEmpty());
+        Assertions.assertEquals(LocalDate.parse("2025-01-01"), BtcCalculator.firstOversell(List.of(
+                buy("2025-01-10", "1000", "0.01"),
+                sell("2025-01-01", "900", "0.005"))).orElseThrow().date());
+    }
 }

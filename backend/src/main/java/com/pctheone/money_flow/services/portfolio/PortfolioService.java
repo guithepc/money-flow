@@ -47,6 +47,7 @@ public class PortfolioService implements PortfolioQueryService {
     //---- A long weekend plus a late publication: older than this, the CDI feed is not being updated.
     private static final int CDI_STALE_AFTER_DAYS = 5;
     private static final int MAX_LABEL = 80;
+    private static final BigDecimal CDI_WITHDRAWAL_SLACK = BigDecimal.ONE;
 
     private final InvestmentPositionRepository positionRepository;
     private final InvestmentMovementRepository movementRepository;
@@ -114,12 +115,10 @@ public class PortfolioService implements PortfolioQueryService {
                 throw badRequest("btcQuantity is required for BTC");
             }
             quantity = request.btcQuantity().setScale(8, RoundingMode.HALF_EVEN);
-            if (request.kind() == MovementKindEnum.WITHDRAWAL) {
-                BigDecimal held = BtcCalculator.holding(btcFlows(movements(ownerId, positionId))).quantity();
-                if (quantity.compareTo(held) > 0) {
-                    throw badRequest("cannot sell more BTC than the position holds (" + held.toPlainString() + ")");
-                }
-            }
+        } else {
+            //---- Before validating, so a withdrawal is checked against the position with its CDI up to date.
+            //---- No transaction is open here: a slow Central Bank call holds no connection.
+            marketData.ensureCdiSince(date);
         }
         InvestmentMovementEntity movement = new InvestmentMovementEntity();
         movement.setPositionId(positionId);
@@ -128,11 +127,10 @@ public class PortfolioService implements PortfolioQueryService {
         movement.setMovementDate(date);
         movement.setAmount(request.amount().setScale(2, RoundingMode.HALF_EVEN));
         movement.setBtcQuantity(quantity);
+        List<InvestmentMovementEntity> after = new ArrayList<>(movements(ownerId, positionId));
+        after.add(movement);
+        checkConsistent(position, after);
         movementRepository.save(movement);
-        if (position.getAssetType() == AssetTypeEnum.CDI) {
-            //---- Outside a transaction on purpose: a slow Central Bank call must not hold the insert open.
-            marketData.ensureCdiSince(date);
-        }
         return toDto(movement);
     }
 
@@ -140,7 +138,33 @@ public class PortfolioService implements PortfolioQueryService {
     public void deleteMovement(Integer ownerId, Integer movementId) {
         InvestmentMovementEntity movement = movementRepository.findByMovementIdAndOwnerId(movementId, ownerId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "movement not found"));
+        InvestmentPositionEntity position = position(ownerId, movement.getPositionId());
+        List<InvestmentMovementEntity> after = new ArrayList<>(movements(ownerId, movement.getPositionId()));
+        after.removeIf(m -> m.getMovementId().equals(movementId));
+        checkConsistent(position, after);
         movementRepository.delete(movement);
+    }
+
+    //---- Movements are valued in date order, so every withdrawal must fit in what the position held on its own
+    //---- date: a sale dated before the buy, or deleting a buy that later sales depend on, is refused rather than
+    //---- quietly dropped from the value. CDI gets R$ 1 of slack for rounding against the bank's statement.
+    private void checkConsistent(InvestmentPositionEntity position, List<InvestmentMovementEntity> movements) {
+        if (position.getAssetType() == AssetTypeEnum.BTC) {
+            BtcCalculator.firstOversell(btcFlows(movements)).ifPresent(sale -> {
+                throw badRequest("the sale of " + sale.quantity().toPlainString() + " BTC on " + sale.date()
+                        + " is more than the position held on that day");
+            });
+            return;
+        }
+        LocalDate today = LocalDate.now(clock.withZone(BRAZIL));
+        List<CdiCalculator.Flow> flows = movements.stream()
+                .map(m -> new CdiCalculator.Flow(m.getKind(), m.getMovementDate(), m.getAmount())).toList();
+        LocalDate since = flows.stream().map(CdiCalculator.Flow::date).min(LocalDate::compareTo).orElse(today);
+        CdiCalculator.Result result = CdiCalculator.value(flows, position.getCdiPercent(), position.isTaxExempt(),
+                marketData.cdiRates(since, today), today);
+        if (result.overdrawn().compareTo(CDI_WITHDRAWAL_SLACK) > 0) {
+            throw badRequest("withdrawals are more than the position held, by " + result.overdrawn().toPlainString());
+        }
     }
 
     // ------------------------------------------------------------------ reads
