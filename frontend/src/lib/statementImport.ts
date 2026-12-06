@@ -32,6 +32,12 @@ export const IMPORT_TEXTS = {
     skipHint: 'transferência entre contas suas ou algo que não é gasto',
     remember: 'Lembrar para os próximos extratos',
     other: 'Outra…',
+    newCategory: '+ Nova categoria',
+    newCategoryTitle: (kind: 'EXPENSE' | 'INCOME') => (kind === 'EXPENSE' ? 'Nova categoria de gasto' : 'Nova categoria de entrada'),
+    newCategoryName: 'Nome',
+    create: 'Criar e usar',
+    cancel: 'Cancelar',
+    categoryOtherType: 'Já existe uma categoria com esse nome do outro tipo (gasto/entrada).',
     allRows: 'Todas as linhas',
     duplicate: 'já registrada',
     transfer: 'transferência',
@@ -84,6 +90,12 @@ export const IMPORT_TEXTS = {
     skipHint: "transfer between your own accounts or not spending",
     remember: 'Remember for next statements',
     other: 'Other…',
+    newCategory: '+ New category',
+    newCategoryTitle: (kind: 'EXPENSE' | 'INCOME') => (kind === 'EXPENSE' ? 'New expense category' : 'New income category'),
+    newCategoryName: 'Name',
+    create: 'Create and use',
+    cancel: 'Cancel',
+    categoryOtherType: 'A category with this name already exists with the other type (expense/income).',
     allRows: 'All lines',
     duplicate: 'already registered',
     transfer: 'transfer',
@@ -116,6 +128,18 @@ export type ImportTexts = (typeof IMPORT_TEXTS)[Lang]
 /** PDF e imagens passam pela IA (mais lento): muda a mensagem de espera. */
 export function readByAi(file: Pick<File, 'name' | 'type'>): boolean {
   return file.type === 'application/pdf' || file.type.startsWith('image/') || /\.(pdf|png|jpe?g|webp)$/i.test(file.name)
+}
+
+/** Valor do item "Nova categoria" nos seletores: nunca colide com um id. */
+export const NEW_CATEGORY = 'new'
+
+/** Mesmo limite do backend (CategoryController.MAX_NAME_LENGTH). */
+export const MAX_CATEGORY_NAME = 50
+
+/** Nome digitado → nome a criar, ou null se vazio/longo demais. */
+export function cleanCategoryName(raw: string): string | null {
+  const name = raw.trim().replace(/\s+/g, ' ')
+  return name.length === 0 || name.length > MAX_CATEGORY_NAME ? null : name
 }
 
 /** Código de erro do backend → texto. */

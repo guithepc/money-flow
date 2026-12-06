@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canConfirm, categoriesFor, importErrorMessage, readByAi, suggestionButtons, IMPORT_TEXTS } from './statementImport'
+import { canConfirm, categoriesFor, cleanCategoryName, importErrorMessage, readByAi, suggestionButtons, IMPORT_TEXTS } from './statementImport'
 import type { Category, StatementImport } from './types'
 
 const categories: Category[] = [
@@ -57,5 +57,13 @@ describe('import texts', () => {
     expect(readByAi({ name: 'extrato.pdf', type: 'application/pdf' })).toBe(true)
     expect(readByAi({ name: 'IMG_0001.HEIC.jpg', type: '' })).toBe(true)
     expect(readByAi({ name: 'revolut.csv', type: 'text/csv' })).toBe(false)
+  })
+})
+
+describe('cleanCategoryName', () => {
+  it('trims and collapses spaces, refuses empty or too long names', () => {
+    expect(cleanCategoryName('  Farmácia   e  saúde ')).toBe('Farmácia e saúde')
+    expect(cleanCategoryName('   ')).toBeNull()
+    expect(cleanCategoryName('x'.repeat(51))).toBeNull()
   })
 })

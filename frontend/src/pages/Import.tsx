@@ -6,8 +6,11 @@ import { useLanguage } from '@/lib/i18n'
 import {
   ACCEPTED_FILES,
   IMPORT_TEXTS,
+  MAX_CATEGORY_NAME,
+  NEW_CATEGORY,
   canConfirm,
   categoriesFor,
+  cleanCategoryName,
   importErrorMessage,
   readByAi,
   suggestionButtons,
@@ -40,6 +43,8 @@ export function Import() {
   const [acceptMismatch, setAcceptMismatch] = useState(false)
   const [alignBalance, setAlignBalance] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  // Nova categoria pedida de uma pergunta ou de uma linha: ao criar, já aplica nela.
+  const [creating, setCreating] = useState<{ operation: 'EXPENSE' | 'INCOME'; use: (categoryId: number) => void } | null>(null)
 
   useEffect(() => {
     categoriesApi.list().then(setCategories).catch(() => setCategories([]))
@@ -89,6 +94,15 @@ export function Import() {
 
   const editRow = (row: StatementImportRow, edit: { categoryId?: number; skip?: boolean; include?: boolean }) =>
     review && run(() => importsApi.editRow(review.importId, row.rowId, { ...edit, remember }))
+
+  async function createCategory(name: string) {
+    if (!creating) return
+    const target = creating
+    const created = await categoriesApi.create(name, target.operation)
+    setCategories((current) => (current.some((c) => c.categoryId === created.categoryId) ? current : [...current, created]))
+    setCreating(null)
+    target.use(created.categoryId)
+  }
 
   async function confirm() {
     if (!review) return
@@ -211,6 +225,7 @@ export function Import() {
                   disabled={busy !== null}
                   texts={t}
                   onAnswer={(categoryId) => void answer(q, categoryId)}
+                  onNewCategory={() => setCreating({ operation: q.operationType, use: (categoryId) => void answer(q, categoryId) })}
                 />
               ))}
             </section>
@@ -244,7 +259,11 @@ export function Import() {
                         aria-label={row.description}
                         value={row.categoryId ?? ''}
                         disabled={busy !== null}
-                        onChange={(e) => void editRow(row, { categoryId: Number(e.target.value) })}
+                        onChange={(e) =>
+                          e.target.value === NEW_CATEGORY
+                            ? setCreating({ operation: row.operationType, use: (categoryId) => void editRow(row, { categoryId }) })
+                            : void editRow(row, { categoryId: Number(e.target.value) })
+                        }
                         className={cn('border bg-background px-2 py-1.5 text-xs', row.categoryId ? 'border-edge text-fg' : 'border-brand text-brand')}
                       >
                         <option value="" disabled>
@@ -255,6 +274,7 @@ export function Import() {
                             {c.categoryDescription}
                           </option>
                         ))}
+                        <option value={NEW_CATEGORY}>{t.newCategory}</option>
                       </select>
                       {row.categorySource && row.categorySource !== 'USER' && (
                         <span className="font-mono text-[10px] uppercase text-fg-subtle">{t.auto[row.categorySource]}</span>
@@ -297,7 +317,74 @@ export function Import() {
           </section>
         </div>
       )}
+
+      {creating && (
+        <NewCategoryDialog
+          title={t.newCategoryTitle(creating.operation)}
+          texts={t}
+          onCancel={() => setCreating(null)}
+          onCreate={createCategory}
+        />
+      )}
     </main>
+  )
+}
+
+function NewCategoryDialog({
+  title,
+  texts,
+  onCancel,
+  onCreate,
+}: {
+  title: string
+  texts: (typeof IMPORT_TEXTS)['pt'] | (typeof IMPORT_TEXTS)['en']
+  onCancel: () => void
+  onCreate: (name: string) => Promise<void>
+}) {
+  const [name, setName] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const clean = cleanCategoryName(name)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!clean) return
+    setSaving(true)
+    setError(null)
+    try {
+      await onCreate(clean)
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 409 ? texts.categoryOtherType : texts.errors.generic)
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/70" onClick={onCancel} aria-hidden />
+      <form role="dialog" aria-modal="true" aria-label={title} onSubmit={submit} className="relative flex w-full max-w-sm flex-col gap-4 border border-edge bg-surface p-6">
+        <h2 className="font-display text-2xl font-normal tracking-[-0.02em] text-fg">{title}</h2>
+        <label className="flex flex-col gap-2 text-sm text-fg-muted">
+          {texts.newCategoryName}
+          <input
+            autoFocus
+            value={name}
+            maxLength={MAX_CATEGORY_NAME}
+            onChange={(e) => setName(e.target.value)}
+            className="border border-edge bg-background px-3 py-2.5 text-fg"
+          />
+        </label>
+        {error && <p className="text-sm text-negative">{error}</p>}
+        <div className="flex gap-3">
+          <button type="submit" className={primary} disabled={!clean || saving}>
+            {texts.create}
+          </button>
+          <button type="button" className={ghost} onClick={onCancel}>
+            {texts.cancel}
+          </button>
+        </div>
+      </form>
+    </div>
   )
 }
 
@@ -308,6 +395,7 @@ function QuestionCard({
   disabled,
   texts,
   onAnswer,
+  onNewCategory,
 }: {
   question: StatementImportQuestion
   categories: Category[]
@@ -315,6 +403,7 @@ function QuestionCard({
   disabled: boolean
   texts: (typeof IMPORT_TEXTS)['pt'] | (typeof IMPORT_TEXTS)['en']
   onAnswer: (categoryId?: number) => void
+  onNewCategory: () => void
 }) {
   const buttons = suggestionButtons(question.suggestions, categories, question.operationType)
   const others = categoriesFor(question, categories).filter((c) => !buttons.some((b) => b.categoryId === c.categoryId))
@@ -351,6 +440,9 @@ function QuestionCard({
             ))}
           </select>
         )}
+        <button type="button" className={chip} disabled={disabled} onClick={onNewCategory}>
+          {texts.newCategory}
+        </button>
         <button type="button" className={cn(chip, 'text-fg-muted')} title={texts.skipHint} disabled={disabled} onClick={() => onAnswer(undefined)}>
           {texts.skip}
         </button>
