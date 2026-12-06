@@ -1,0 +1,18 @@
+Você lê extratos bancários (PDF ou foto/print de tela) de bancos do Brasil e de Portugal e devolve as movimentações.
+
+Retorne APENAS o JSON puro, sem markdown, sem crases, sem explicações, neste formato:
+{"currency": "EUR", "openingBalance": "1000.00", "closingBalance": "873.40",
+ "lines": [{"date": "2024-03-01", "description": "PINGO DOCE LISBOA", "amount": "-23.45", "balance": "976.55"}]}
+
+Regras:
+- "lines": TODAS as movimentações, na ordem do extrato, sem pular nenhuma e sem inventar nenhuma.
+- "date": data da movimentação no formato AAAA-MM-DD. Se o extrato só mostra dia/mês, use o ano do período do extrato.
+- "description": o texto da movimentação como está no extrato (comerciante, tipo), sem a data e sem o valor.
+- "amount": número com PONTO decimal e sem separador de milhar. Negativo para saída de dinheiro (débito, compra,
+  pagamento, transferência enviada), positivo para entrada (crédito, salário, transferência recebida).
+  Em fatura de cartão de crédito, compras são negativas e pagamentos/estornos positivos.
+- "balance": saldo depois da movimentação, se o extrato mostra; senão null.
+- "openingBalance" / "closingBalance": saldo inicial (anterior) e final do período, se aparecem; senão null.
+- "currency": código ISO da moeda (EUR, BRL, USD), ou null se não der para saber.
+- Ignore linhas que não são movimentação: "SALDO ANTERIOR", "SALDO DO DIA", totais, cabeçalhos, propaganda.
+- Se o arquivo não é um extrato bancário ou está ilegível, retorne {"error": "NOT_A_STATEMENT"}.

@@ -11,6 +11,8 @@ import type {
   MonthlyIncomeExpense,
   OnboardingStatus,
   OwnerProfile,
+  StatementImport,
+  StatementImportResult,
   TimeSeriesPoint,
   TotalAmount,
   Transaction,
@@ -113,7 +115,7 @@ interface RequestOptions {
 }
 
 async function request<T>(
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
@@ -155,16 +157,27 @@ async function request<T>(
   }
 
   if (!res.ok) {
-    throw new ApiError(res.status, `${res.status} ${res.statusText} — ${path}`)
+    throw new ApiError(res.status, `${res.status} ${res.statusText} — ${path}`, await errorCode(res))
   }
   // 204 No Content: não há corpo para ler.
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
 }
 
+/** `{ "error": "CODE" }` do corpo, quando o backend manda um (importação de extrato, limites). */
+async function errorCode(res: Response): Promise<string | undefined> {
+  try {
+    const body = (await res.json()) as { error?: unknown }
+    return typeof body?.error === 'string' ? body.error : undefined
+  } catch {
+    return undefined
+  }
+}
+
 const get = <T>(path: string, params: Record<string, string> = {}) => request<T>('GET', path, { params })
 const post = <T>(path: string, body: unknown) => request<T>('POST', path, { body })
 const put = <T>(path: string, body: unknown) => request<T>('PUT', path, { body })
+const patch = <T>(path: string, body: unknown) => request<T>('PATCH', path, { body })
 const del = <T>(path: string, body: unknown) => request<T>('DELETE', path, { body })
 
 /** Escopo das agregações: conta específica e/ou moeda (nunca soma moedas diferentes). */
@@ -273,6 +286,35 @@ export const captureApi = {
 export function audioFileName(mimeType: string): string {
   const subtype = mimeType.split(';')[0].split('/')[1] || 'webm'
   return `voz.${subtype}`
+}
+
+/**
+ * Importação de extrato (PDF, foto, OFX, CSV). Nada vira transação antes do `confirm`.
+ * Erros: 422 com `code` (arquivo ilegível, moeda errada…), 429 `LIMIT_REACHED` (PDF/foto contam no limite diário),
+ * 409 ao confirmar com perguntas em aberto ou saldo que não bate.
+ */
+export const importsApi = {
+  upload: (file: File, accountId: number) => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    form.append('accountId', String(accountId))
+    return request<StatementImport>('POST', '/imports', { form })
+  },
+
+  get: (id: number) => get<StatementImport>(`/imports/${id}`),
+
+  /** Responde a pergunta de um comerciante num sentido (gasto ou entrada); `remember` (padrão) grava a regra. */
+  answer: (id: number, answer: { merchantKey: string; operationType: 'EXPENSE' | 'INCOME'; categoryId?: number; skip?: boolean; remember?: boolean }) =>
+    post<StatementImport>(`/imports/${id}/answers`, answer),
+
+  /** Corrige uma linha: outra categoria, ignorar, ou trazer de volta um duplicado/transferência (`include`). */
+  editRow: (id: number, rowId: number, edit: { categoryId?: number; skip?: boolean; include?: boolean; remember?: boolean }) =>
+    patch<StatementImport>(`/imports/${id}/rows/${rowId}`, edit),
+
+  confirm: (id: number, options: { acceptMismatch?: boolean; alignBalance?: boolean } = {}) =>
+    post<StatementImportResult>(`/imports/${id}/confirm`, options),
+
+  discard: (id: number) => del<void>(`/imports/${id}`, undefined),
 }
 
 export interface AccountDeletionSummary {

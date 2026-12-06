@@ -66,7 +66,7 @@ export interface MonthlyIncomeExpense {
 }
 
 /** Seções navegáveis da sidebar. */
-export type View = 'capture' | 'dashboard' | 'accounts' | 'reports' | 'settings' | 'admin'
+export type View = 'capture' | 'import' | 'dashboard' | 'accounts' | 'reports' | 'settings' | 'admin'
 
 /** category_type ENUM do backend. */
 export type CategoryType = 'EXPENSE' | 'INCOME'
@@ -180,4 +180,69 @@ export interface OnboardingStatus {
   language: string | null
   accounts: number
   categories: { name: string; type: CategoryType }[]
+}
+
+/** StatementImportDTO — revisão de um extrato importado (PCT-118). */
+export type ImportOperation = 'EXPENSE' | 'INCOME'
+
+export interface StatementImportRow {
+  rowId: number
+  date: string
+  description: string
+  merchantKey: string
+  amount: number
+  operationType: ImportOperation
+  action: 'IMPORT' | 'SKIP'
+  skipReason: 'DUPLICATE' | 'TRANSFER' | 'USER' | null
+  categoryId: number | null
+  categorySource: 'RULE' | 'HISTORY' | 'LLM' | 'USER' | null
+  suggestedCategoryId: number | null
+  duplicateOf: number | null
+}
+
+export interface StatementImportQuestion {
+  merchantKey: string
+  description: string
+  operationType: ImportOperation
+  count: number
+  total: number
+  /** Categorias mais prováveis primeiro (palpite da IA, depois as mais usadas). */
+  suggestions: number[]
+}
+
+export interface StatementImport {
+  importId: number
+  accountId: number
+  accountName: string
+  currency: Currency
+  format: 'OFX' | 'REVOLUT_CSV' | 'NUBANK_ACCOUNT_CSV' | 'NUBANK_CARD_CSV' | 'PDF' | 'IMAGE'
+  status: 'PENDING' | 'CONFIRMED' | 'DISCARDED'
+  reconciliation: 'OK' | 'MISMATCH' | 'UNAVAILABLE'
+  openingBalance: number | null
+  closingBalance: number | null
+  /** O saldo final é confiável para ajustar o saldo da conta (OFX/CSV, ou PDF/foto conferido; nunca com saldo divergente). */
+  canAlignBalance: boolean
+  periodStart: string | null
+  periodEnd: string | null
+  summary: {
+    total: number
+    toImport: number
+    categorized: number
+    needsAnswer: number
+    duplicates: number
+    transfers: number
+    ignored: number
+    skippedOtherCurrency: number
+  }
+  questions: StatementImportQuestion[]
+  rows: StatementImportRow[]
+}
+
+export interface StatementImportResult {
+  imported: number
+  autoCategorized: number
+  userCategorized: number
+  corrected: number
+  newBalance: number
+  currency: Currency
 }
