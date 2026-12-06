@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { DateRange, TimeSeriesPoint } from '@/lib/types'
 import { CHART } from '@/lib/chartColors'
-import { cn } from '@/lib/utils'
+import { cn, localIsoDate } from '@/lib/utils'
+import { splitAtToday } from '@/lib/balanceSeries'
 import { useCurrency } from '@/contexts/CurrencyContext'
 
 interface BalanceHistoryChartProps {
@@ -13,6 +14,10 @@ interface BalanceHistoryChartProps {
 }
 
 const AXIS_TICK = { fontFamily: 'Space Mono', fontSize: 11, fill: CHART.axis }
+
+/** Opacidade e traço do trecho do período que ainda não aconteceu. */
+const FUTURE_STROKE_OPACITY = 0.35
+const FUTURE_DASH = '6 6'
 
 function fillDailyGaps(data: TimeSeriesPoint[], range?: DateRange, currentBalance?: number): TimeSeriesPoint[] {
   if (!range) return data
@@ -26,7 +31,7 @@ function fillDailyGaps(data: TimeSeriesPoint[], range?: DateRange, currentBalanc
   let runningBalance = currentBalance != null ? currentBalance - totalNet : 0
 
   while (cursor <= end) {
-    const key = cursor.toISOString().slice(0, 10)
+    const key = localIsoDate(cursor)
     const point = lookup.get(key)
     if (point) {
       runningBalance += point.net
@@ -55,7 +60,7 @@ export function BalanceHistoryChart({ data = [], loading = false, range, current
     () => (longRange ? filled.filter((p) => p.date.endsWith('-01')).map((p) => p.date) : undefined),
     [filled, longRange],
   )
-  const lastIndex = filled.length - 1
+  const { points, todayIndex } = useMemo(() => splitAtToday(filled, localIsoDate(new Date())), [filled])
 
   return (
     <section className="flex h-full min-h-[300px] flex-col gap-4 border border-edge bg-surface p-6">
@@ -84,7 +89,7 @@ export function BalanceHistoryChart({ data = [], loading = false, range, current
       ) : (
         <div className="min-h-44 flex-1">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={filled} margin={{ top: 8, right: 20, bottom: 0, left: 0 }}>
+            <AreaChart data={points} margin={{ top: 8, right: 20, bottom: 0, left: 0 }}>
               <CartesianGrid stroke={CHART.grid} strokeDasharray="3 4" vertical={false} />
               <XAxis
                 dataKey="date"
@@ -125,19 +130,36 @@ export function BalanceHistoryChart({ data = [], loading = false, range, current
                   })
                 }}
                 formatter={(value) => [format(Number(value)), 'Saldo']}
+                // Hoje está nas duas séries (sólida e tracejada): mostra um "Saldo" só.
+                payloadUniqBy={(entry) => String(entry.name)}
               />
               <Area
                 type="monotone"
-                dataKey="net"
+                dataKey="future"
+                name="Saldo"
+                stroke={CHART.brand}
+                strokeOpacity={FUTURE_STROKE_OPACITY}
+                strokeDasharray={FUTURE_DASH}
+                strokeWidth={2}
+                fill="none"
+                dot={false}
+                activeDot={false}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+              <Area
+                type="monotone"
+                dataKey="past"
                 name="Saldo"
                 stroke={CHART.brand}
                 fill={CHART.brand}
                 fillOpacity={0.12}
                 strokeWidth={2.5}
+                connectNulls={false}
                 dot={(props: { cx?: number; cy?: number; index?: number }) =>
-                  props.index === lastIndex && props.cx != null && props.cy != null ? (
+                  props.index === todayIndex && props.cx != null && props.cy != null ? (
                     <rect
-                      key="last"
+                      key="today"
                       x={props.cx - 4}
                       y={props.cy - 4}
                       width={8}

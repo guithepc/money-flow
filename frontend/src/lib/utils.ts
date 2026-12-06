@@ -50,7 +50,17 @@ export function parseAmountInput(raw: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-const iso = (d: Date) => d.toISOString().slice(0, 10)
+/**
+ * Data ISO (yyyy-mm-dd) no fuso local. `toISOString()` converte para UTC e,
+ * em fusos a leste de UTC (ex.: Europa), a meia-noite local vira o dia anterior.
+ */
+export function localIsoDate(d: Date): string {
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${m}-${day}`
+}
+
+const iso = localIsoDate
 
 /** Data ISO (yyyy-mm-dd) do primeiro e último dia do mês atual. */
 export function currentMonthRange(): { startDate: string; endDate: string } {
