@@ -5,17 +5,17 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.time.Instant;
 import java.util.List;
 
 class BtcCalculatorTest {
 
     static BtcCalculator.Flow buy(String day, String amount, String qty) {
-        return new BtcCalculator.Flow(MovementKindEnum.CONTRIBUTION, LocalDate.parse(day), new BigDecimal(amount), new BigDecimal(qty));
+        return new BtcCalculator.Flow(MovementKindEnum.CONTRIBUTION, Instant.parse(day + "T12:00:00Z"), new BigDecimal(amount), new BigDecimal(qty));
     }
 
     static BtcCalculator.Flow sell(String day, String amount, String qty) {
-        return new BtcCalculator.Flow(MovementKindEnum.WITHDRAWAL, LocalDate.parse(day), new BigDecimal(amount), new BigDecimal(qty));
+        return new BtcCalculator.Flow(MovementKindEnum.WITHDRAWAL, Instant.parse(day + "T12:00:00Z"), new BigDecimal(amount), new BigDecimal(qty));
     }
 
     @Test
@@ -52,8 +52,8 @@ class BtcCalculatorTest {
         Assertions.assertTrue(BtcCalculator.firstOversell(List.of(
                 buy("2025-01-10", "1000", "0.01"),
                 sell("2025-01-10", "900", "0.01"))).isEmpty());
-        Assertions.assertEquals(LocalDate.parse("2025-01-01"), BtcCalculator.firstOversell(List.of(
+        Assertions.assertEquals(Instant.parse("2025-01-01T12:00:00Z"), BtcCalculator.firstOversell(List.of(
                 buy("2025-01-10", "1000", "0.01"),
-                sell("2025-01-01", "900", "0.005"))).orElseThrow().date());
+                sell("2025-01-01", "900", "0.005"))).orElseThrow().at());
     }
 }

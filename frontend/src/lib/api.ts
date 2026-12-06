@@ -17,7 +17,7 @@ import type {
   TransactionUpdate,
 } from './types'
 import { clearToken, getToken, setToken } from './auth'
-import type { NewMovement, NewPosition, PortfolioPosition, PortfolioSummary } from './portfolio'
+import type { BtcReceipt, NewOperation, PortfolioOperation, PortfolioSummary } from './portfolio'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api'
 
@@ -232,12 +232,19 @@ export const transactionsApi = {
   remove: (id: number) => del<void>(`/transactions/${id}`, undefined),
 }
 
-/** Carteira de investimentos (PCT-117): BTC e CDI, valorizados no backend. */
+/** Investimentos (PCT-117): só Bitcoin, valorizado no backend. */
 export const portfolioApi = {
   summary: () => get<PortfolioSummary>('/portfolio'),
-  createPosition: (body: NewPosition) => post<PortfolioPosition>('/portfolio/positions', body),
-  removePosition: (id: number) => del<void>(`/portfolio/positions/${id}`, undefined),
-  addMovement: (positionId: number, body: NewMovement) => post<unknown>(`/portfolio/positions/${positionId}/movements`, body),
+  operations: () => get<PortfolioOperation[]>('/portfolio/operations'),
+  addOperation: (body: NewOperation) => post<PortfolioOperation>('/portfolio/operations', body),
+  removeOperation: (id: number) => del<void>(`/portfolio/operations/${id}`, undefined),
+
+  /** Lê o print do comprovante e devolve os campos para conferir; não salva nada. ApiError 422 se não for comprovante. */
+  readReceipt: (image: File) => {
+    const form = new FormData()
+    form.append('image', image, image.name || 'comprovante.png')
+    return request<BtcReceipt>('POST', '/portfolio/operations/receipt', { form })
+  },
 }
 
 export const categoriesApi = {

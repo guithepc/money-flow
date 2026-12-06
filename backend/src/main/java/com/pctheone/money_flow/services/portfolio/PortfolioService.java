@@ -1,17 +1,16 @@
 package com.pctheone.money_flow.services.portfolio;
 
-import com.pctheone.money_flow.dto.PortfolioMovementDTO;
-import com.pctheone.money_flow.dto.PortfolioMovementRequestDTO;
+import com.pctheone.money_flow.dto.PortfolioOperationDTO;
+import com.pctheone.money_flow.dto.PortfolioOperationRequestDTO;
 import com.pctheone.money_flow.dto.PortfolioPositionDTO;
-import com.pctheone.money_flow.dto.PortfolioPositionRequestDTO;
 import com.pctheone.money_flow.dto.PortfolioPositionView;
 import com.pctheone.money_flow.dto.PortfolioSummaryDTO;
 import com.pctheone.money_flow.entities.InvestmentMovementEntity;
 import com.pctheone.money_flow.entities.InvestmentPositionEntity;
 import com.pctheone.money_flow.entities.MarketRateEntity;
-import com.pctheone.money_flow.enums.AssetTypeEnum;
 import com.pctheone.money_flow.enums.CurrencyEnum;
 import com.pctheone.money_flow.enums.MovementKindEnum;
+import com.pctheone.money_flow.enums.OperationSourceEnum;
 import com.pctheone.money_flow.repositories.InvestmentMovementRepository;
 import com.pctheone.money_flow.repositories.InvestmentPositionRepository;
 import com.pctheone.money_flow.services.PortfolioQueryService;
@@ -26,28 +25,30 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
-//---- Investment portfolio (PCT-117): positions, their movements, and their value now.
-//---- Every read and write is scoped by the owner from the token. Valuing never calls the network: it uses
-//---- the market data MarketDataService keeps in the database, and says when that data is stale.
+//---- Bitcoin investments (PCT-117): each buy or sale as the exchange receipt shows it, and the holding valued now.
+//---- One position per owner and currency (BRL or EUR), created with its first operation.
+//---- Every read and write is scoped by the owner from the token. Valuing never calls the network: it uses the
+//---- quotes MarketDataService keeps in the database, and says when they are stale.
 @Service
 @RequiredArgsConstructor
 public class PortfolioService implements PortfolioQueryService {
 
-    //---- CDI dates are business days in Brazil; the agent and UI show times in the owner's zone (Lisbon for now).
     static final ZoneId BRAZIL = ZoneId.of("America/Sao_Paulo");
+    //---- Times the agent shows: Lisbon for now, until there is a per-user zone.
     static final ZoneId DISPLAY_ZONE = ZoneId.of("Europe/Lisbon");
     private static final Duration BTC_STALE_AFTER = Duration.ofMinutes(30);
-    //---- A long weekend plus a late publication: older than this, the CDI feed is not being updated.
-    private static final int CDI_STALE_AFTER_DAYS = 5;
-    private static final int MAX_LABEL = 80;
-    private static final BigDecimal CDI_WITHDRAWAL_SLACK = BigDecimal.ONE;
+    //---- applied vs quantity x price on a receipt: beyond 2% one of the numbers was typed or read wrong.
+    private static final BigDecimal PRICE_TOLERANCE = new BigDecimal("0.02");
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     private final InvestmentPositionRepository positionRepository;
     private final InvestmentMovementRepository movementRepository;
@@ -57,131 +58,116 @@ public class PortfolioService implements PortfolioQueryService {
     // ------------------------------------------------------------------ writes
 
     @Transactional
-    public PortfolioPositionDTO createPosition(Integer ownerId, PortfolioPositionRequestDTO request) {
-        if (request.assetType() == null) {
-            throw badRequest("assetType is required (BTC or CDI)");
-        }
-        String label = request.label() == null || request.label().isBlank()
-                ? defaultLabel(request) : request.label().trim();
-        if (label.length() > MAX_LABEL) {
-            throw badRequest("label is too long");
-        }
-        InvestmentPositionEntity position = new InvestmentPositionEntity();
-        position.setOwnerId(ownerId);
-        position.setAssetType(request.assetType());
-        position.setLabel(label);
-        if (request.assetType() == AssetTypeEnum.CDI) {
-            if (request.cdiPercent() == null || request.cdiPercent().signum() <= 0 || request.cdiPercent().compareTo(BigDecimal.valueOf(1000)) > 0) {
-                throw badRequest("cdiPercent is required for CDI (e.g. 100 or 110)");
-            }
-            if (request.currency() != null && request.currency() != CurrencyEnum.BRL) {
-                throw badRequest("CDI positions are in BRL");
-            }
-            position.setCurrency(CurrencyEnum.BRL);
-            position.setCdiPercent(request.cdiPercent());
-            position.setTaxExempt(Boolean.TRUE.equals(request.taxExempt()));
-        } else {
-            CurrencyEnum currency = request.currency() == null ? CurrencyEnum.BRL : request.currency();
-            if (currency == CurrencyEnum.USD) {
-                throw badRequest("BTC positions are in EUR or BRL");
-            }
-            position.setCurrency(currency);
-        }
-        positionRepository.save(position);
-        return value(position, List.of(), rates());
-    }
-
-    @Transactional
-    public void deletePosition(Integer ownerId, Integer positionId) {
-        positionRepository.delete(position(ownerId, positionId));
-    }
-
-    public PortfolioMovementDTO addMovement(Integer ownerId, Integer positionId, PortfolioMovementRequestDTO request) {
-        InvestmentPositionEntity position = position(ownerId, positionId);
-        LocalDate today = LocalDate.now(clock.withZone(BRAZIL));
-        LocalDate date = request.date() == null ? today : request.date();
+    public PortfolioOperationDTO addOperation(Integer ownerId, PortfolioOperationRequestDTO request) {
         if (request.kind() == null) {
-            throw badRequest("kind is required (CONTRIBUTION or WITHDRAWAL)");
+            throw badRequest("kind is required (CONTRIBUTION for a buy, WITHDRAWAL for a sale)");
         }
-        if (date.isAfter(today)) {
-            throw badRequest("date cannot be in the future");
+        CurrencyEnum currency = request.currency() == null ? CurrencyEnum.BRL : request.currency();
+        if (currency == CurrencyEnum.USD) {
+            throw badRequest("Bitcoin operations are in BRL or EUR");
         }
-        if (request.amount() == null || request.amount().signum() <= 0) {
-            throw badRequest("amount must be positive");
+        Instant now = clock.instant();
+        Instant executedAt = request.executedAt() == null ? now : request.executedAt();
+        if (executedAt.isAfter(now.plus(Duration.ofMinutes(5)))) {
+            throw badRequest("the operation cannot be in the future");
         }
-        BigDecimal quantity = null;
-        if (position.getAssetType() == AssetTypeEnum.BTC) {
-            if (request.btcQuantity() == null || request.btcQuantity().signum() <= 0) {
-                throw badRequest("btcQuantity is required for BTC");
+        if (request.total() == null || request.total().signum() <= 0) {
+            throw badRequest("total must be positive");
+        }
+        if (request.btcQuantity() == null || request.btcQuantity().signum() <= 0) {
+            throw badRequest("btcQuantity must be positive");
+        }
+        BigDecimal fee = request.fee() == null ? BigDecimal.ZERO : request.fee();
+        if (fee.signum() < 0 || (request.kind() == MovementKindEnum.CONTRIBUTION && fee.compareTo(request.total()) >= 0)) {
+            throw badRequest("fee must be zero or more, and less than the total of a buy");
+        }
+        if (request.price() != null && request.price().signum() <= 0) {
+            throw badRequest("price must be positive");
+        }
+        BigDecimal total = request.total().setScale(2, RoundingMode.HALF_EVEN);
+        fee = fee.setScale(2, RoundingMode.HALF_EVEN);
+        BigDecimal quantity = request.btcQuantity().setScale(8, RoundingMode.HALF_EVEN);
+        BigDecimal applied = applied(request.kind(), total, fee);
+        if (request.price() != null) {
+            BigDecimal expected = quantity.multiply(request.price());
+            BigDecimal gap = applied.subtract(expected).abs();
+            if (gap.compareTo(expected.multiply(PRICE_TOLERANCE)) > 0) {
+                throw badRequest("quantity x price (" + BtcCalculator.money(expected).toPlainString()
+                        + ") does not match the applied value (" + applied.toPlainString() + "): check the numbers");
             }
-            quantity = request.btcQuantity().setScale(8, RoundingMode.HALF_EVEN);
-        } else {
-            //---- Before validating, so a withdrawal is checked against the position with its CDI up to date.
-            //---- No transaction is open here: a slow Central Bank call holds no connection.
-            marketData.ensureCdiSince(date);
         }
+
+        InvestmentPositionEntity position = positionRepository.findByOwnerIdAndCurrency(ownerId, currency)
+                .orElseGet(() -> newPosition(ownerId, currency));
         InvestmentMovementEntity movement = new InvestmentMovementEntity();
-        movement.setPositionId(positionId);
+        movement.setPositionId(position.getPositionId());
         movement.setOwnerId(ownerId);
         movement.setKind(request.kind());
-        movement.setMovementDate(date);
-        movement.setAmount(request.amount().setScale(2, RoundingMode.HALF_EVEN));
+        movement.setExecutedAt(executedAt);
+        movement.setMovementDate(LocalDateTime.ofInstant(executedAt, BRAZIL).toLocalDate());
+        movement.setAmount(total);
+        movement.setFee(fee);
         movement.setBtcQuantity(quantity);
-        List<InvestmentMovementEntity> after = new ArrayList<>(movements(ownerId, positionId));
+        movement.setPrice(request.price());
+        movement.setSource(request.source() == null ? OperationSourceEnum.MANUAL : request.source());
+
+        List<InvestmentMovementEntity> after = new ArrayList<>(movements(ownerId, position.getPositionId()));
         after.add(movement);
-        checkConsistent(position, after);
+        checkNoOversell(after);
         movementRepository.save(movement);
-        return toDto(movement);
+        return toDto(movement, currency);
     }
 
     @Transactional
-    public void deleteMovement(Integer ownerId, Integer movementId) {
-        InvestmentMovementEntity movement = movementRepository.findByMovementIdAndOwnerId(movementId, ownerId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "movement not found"));
-        InvestmentPositionEntity position = position(ownerId, movement.getPositionId());
+    public void deleteOperation(Integer ownerId, Integer operationId) {
+        InvestmentMovementEntity movement = movementRepository.findByMovementIdAndOwnerId(operationId, ownerId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "operation not found"));
         List<InvestmentMovementEntity> after = new ArrayList<>(movements(ownerId, movement.getPositionId()));
-        after.removeIf(m -> m.getMovementId().equals(movementId));
-        checkConsistent(position, after);
+        after.removeIf(m -> m.getMovementId().equals(operationId));
+        checkNoOversell(after);
         movementRepository.delete(movement);
     }
 
-    //---- Movements are valued in date order, so every withdrawal must fit in what the position held on its own
-    //---- date: a sale dated before the buy, or deleting a buy that later sales depend on, is refused rather than
-    //---- quietly dropped from the value. CDI gets R$ 1 of slack for rounding against the bank's statement.
-    private void checkConsistent(InvestmentPositionEntity position, List<InvestmentMovementEntity> movements) {
-        if (position.getAssetType() == AssetTypeEnum.BTC) {
-            BtcCalculator.firstOversell(btcFlows(movements)).ifPresent(sale -> {
-                throw badRequest("the sale of " + sale.quantity().toPlainString() + " BTC on " + sale.date()
-                        + " is more than the position held on that day");
-            });
-            return;
-        }
-        LocalDate today = LocalDate.now(clock.withZone(BRAZIL));
-        List<CdiCalculator.Flow> flows = movements.stream()
-                .map(m -> new CdiCalculator.Flow(m.getKind(), m.getMovementDate(), m.getAmount())).toList();
-        LocalDate since = flows.stream().map(CdiCalculator.Flow::date).min(LocalDate::compareTo).orElse(today);
-        CdiCalculator.Result result = CdiCalculator.value(flows, position.getCdiPercent(), position.isTaxExempt(),
-                marketData.cdiRates(since, today), today);
-        if (result.overdrawn().compareTo(CDI_WITHDRAWAL_SLACK) > 0) {
-            throw badRequest("withdrawals are more than the position held, by " + result.overdrawn().toPlainString());
-        }
+    //---- Operations are valued in time order, so every sale must fit in what was held at that moment: a sale
+    //---- dated before the buys, or deleting a buy that later sales depend on, is refused instead of being
+    //---- quietly dropped from the value.
+    private static void checkNoOversell(List<InvestmentMovementEntity> movements) {
+        BtcCalculator.firstOversell(flows(movements)).ifPresent(sale -> {
+            throw badRequest("the sale of " + sale.quantity().toPlainString() + " BTC is more than was held at that moment");
+        });
+    }
+
+    private InvestmentPositionEntity newPosition(Integer ownerId, CurrencyEnum currency) {
+        InvestmentPositionEntity position = new InvestmentPositionEntity();
+        position.setOwnerId(ownerId);
+        position.setCurrency(currency);
+        position.setLabel(currency == CurrencyEnum.BRL ? "Bitcoin" : "Bitcoin (EUR)");
+        return positionRepository.save(position);
     }
 
     // ------------------------------------------------------------------ reads
 
-    public List<PortfolioMovementDTO> movementsOf(Integer ownerId, Integer positionId) {
-        position(ownerId, positionId);
-        return movements(ownerId, positionId).stream().map(PortfolioService::toDto).toList();
+    //---- Newest first, for the history list.
+    public List<PortfolioOperationDTO> operations(Integer ownerId) {
+        Map<Integer, CurrencyEnum> currencies = new HashMap<>();
+        positionRepository.findByOwnerIdOrderByPositionIdAsc(ownerId).forEach(p -> currencies.put(p.getPositionId(), p.getCurrency()));
+        return movementRepository.findByOwnerIdOrderByExecutedAtAscMovementIdAsc(ownerId).stream()
+                .sorted(Comparator.comparing(InvestmentMovementEntity::getExecutedAt).reversed())
+                .map(m -> toDto(m, currencies.get(m.getPositionId())))
+                .toList();
     }
 
     public PortfolioSummaryDTO summary(Integer ownerId) {
         Rates rates = rates();
-        List<InvestmentMovementEntity> all = movementRepository.findByOwnerIdOrderByMovementDateAscMovementIdAsc(ownerId);
+        List<InvestmentMovementEntity> all = movementRepository.findByOwnerIdOrderByExecutedAtAscMovementIdAsc(ownerId);
         List<PortfolioPositionDTO> positions = new ArrayList<>();
         BigDecimal totalBrl = BigDecimal.ZERO;
         BigDecimal totalEur = BigDecimal.ZERO;
         for (InvestmentPositionEntity position : positionRepository.findByOwnerIdOrderByPositionIdAsc(ownerId)) {
             List<InvestmentMovementEntity> own = all.stream().filter(m -> m.getPositionId().equals(position.getPositionId())).toList();
+            if (own.isEmpty()) {
+                continue;
+            }
             PortfolioPositionDTO dto = value(position, own, rates);
             positions.add(dto);
             totalBrl = dto.currentValueBrl() == null ? totalBrl : totalBrl.add(dto.currentValueBrl());
@@ -192,12 +178,12 @@ public class PortfolioService implements PortfolioQueryService {
                 rates.eurBrl.map(MarketRateEntity::getPricedAt).orElse(null));
     }
 
-    //---- Contract with the voice agent (PCT-116): values in BRL (and EUR), gross of tax.
+    //---- Contract with the voice agent (PCT-116): values in BRL (and EUR).
     @Override
     public List<PortfolioPositionView> positions(Integer ownerId) {
         Rates rates = rates();
         return summary(ownerId).positions().stream().map(p -> new PortfolioPositionView(
-                p.assetType().name(),
+                "BTC",
                 p.label(),
                 p.quantity(),
                 toBrl(p.invested(), p.currency(), rates),
@@ -220,44 +206,21 @@ public class PortfolioService implements PortfolioQueryService {
     }
 
     private PortfolioPositionDTO value(InvestmentPositionEntity position, List<InvestmentMovementEntity> movements, Rates rates) {
-        BigDecimal quantity = null;
-        BigDecimal invested;
-        BigDecimal current;
-        BigDecimal incomeTax = BigDecimal.ZERO.setScale(2);
-        Instant pricedAt;
-        boolean stale;
-        if (position.getAssetType() == AssetTypeEnum.BTC) {
-            BtcCalculator.Result holding = BtcCalculator.holding(btcFlows(movements));
-            quantity = holding.quantity();
-            invested = holding.cost();
-            Optional<MarketRateEntity> quote = position.getCurrency() == CurrencyEnum.EUR ? rates.btcEur : rates.btcBrl;
-            current = quote.map(q -> CdiCalculator.money(holding.quantity().multiply(q.getValue()))).orElse(null);
-            pricedAt = quote.map(MarketRateEntity::getPricedAt).orElse(null);
-            stale = pricedAt == null || pricedAt.isBefore(clock.instant().minus(BTC_STALE_AFTER));
-        } else {
-            LocalDate today = LocalDate.now(clock.withZone(BRAZIL));
-            List<CdiCalculator.Flow> flows = movements.stream()
-                    .map(m -> new CdiCalculator.Flow(m.getKind(), m.getMovementDate(), m.getAmount())).toList();
-            LocalDate since = flows.stream().map(CdiCalculator.Flow::date).min(LocalDate::compareTo).orElse(today);
-            CdiCalculator.Result result = CdiCalculator.value(flows, position.getCdiPercent(), position.isTaxExempt(),
-                    marketData.cdiRates(since, today), today);
-            invested = result.principal();
-            current = result.gross();
-            incomeTax = result.incomeTax();
-            LocalDate lastRate = result.lastRateDate();
-            pricedAt = lastRate == null ? null : lastRate.atStartOfDay(BRAZIL).toInstant();
-            //---- A position with money in it but no CDI for its days: the feed is behind.
-            stale = !flows.isEmpty() && (lastRate == null || lastRate.isBefore(today.minusDays(CDI_STALE_AFTER_DAYS)));
-        }
+        BtcCalculator.Result holding = BtcCalculator.holding(flows(movements));
+        Optional<MarketRateEntity> quote = position.getCurrency() == CurrencyEnum.EUR ? rates.btcEur : rates.btcBrl;
+        BigDecimal current = quote.map(q -> BtcCalculator.money(holding.quantity().multiply(q.getValue()))).orElse(null);
+        Instant pricedAt = quote.map(MarketRateEntity::getPricedAt).orElse(null);
+        boolean stale = pricedAt == null || pricedAt.isBefore(clock.instant().minus(BTC_STALE_AFTER));
+        BigDecimal invested = holding.cost();
         BigDecimal profit = current == null ? null : current.subtract(invested);
         BigDecimal profitPercent = profit == null || invested.signum() == 0 ? null
-                : profit.multiply(BigDecimal.valueOf(100)).divide(invested, 2, RoundingMode.HALF_EVEN);
-        BigDecimal net = current == null ? null : current.subtract(incomeTax);
-        return new PortfolioPositionDTO(position.getPositionId(), position.getAssetType(), position.getLabel(),
-                position.getCurrency(), position.getCdiPercent(), position.isTaxExempt(), quantity,
-                invested, current, profit, profitPercent, incomeTax, net,
+                : profit.multiply(HUNDRED).divide(invested, 2, RoundingMode.HALF_EVEN);
+        BigDecimal averagePrice = holding.quantity().signum() == 0 ? null
+                : invested.divide(holding.quantity(), 2, RoundingMode.HALF_EVEN);
+        return new PortfolioPositionDTO(position.getPositionId(), position.getLabel(), position.getCurrency(),
+                holding.quantity(), invested, averagePrice, current, profit, profitPercent,
                 toBrl(current, position.getCurrency(), rates), toEur(current, position.getCurrency(), rates),
-                pricedAt, stale);
+                quote.map(MarketRateEntity::getValue).orElse(null), pricedAt, stale);
     }
 
     private static BigDecimal toBrl(BigDecimal amount, CurrencyEnum currency, Rates rates) {
@@ -267,7 +230,7 @@ public class PortfolioService implements PortfolioQueryService {
         if (currency == CurrencyEnum.BRL) {
             return amount;
         }
-        return rates.eurBrl.map(r -> CdiCalculator.money(amount.multiply(r.getValue()))).orElse(null);
+        return rates.eurBrl.map(r -> BtcCalculator.money(amount.multiply(r.getValue()))).orElse(null);
     }
 
     private static BigDecimal toEur(BigDecimal amount, CurrencyEnum currency, Rates rates) {
@@ -282,31 +245,24 @@ public class PortfolioService implements PortfolioQueryService {
 
     // ------------------------------------------------------------------ helpers
 
-    private InvestmentPositionEntity position(Integer ownerId, Integer positionId) {
-        return positionRepository.findByPositionIdAndOwnerId(positionId, ownerId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "position not found"));
-    }
-
     private List<InvestmentMovementEntity> movements(Integer ownerId, Integer positionId) {
-        return movementRepository.findByPositionIdAndOwnerIdOrderByMovementDateAscMovementIdAsc(positionId, ownerId);
+        return movementRepository.findByPositionIdAndOwnerIdOrderByExecutedAtAscMovementIdAsc(positionId, ownerId);
     }
 
-    private static List<BtcCalculator.Flow> btcFlows(List<InvestmentMovementEntity> movements) {
+    private static List<BtcCalculator.Flow> flows(List<InvestmentMovementEntity> movements) {
         return movements.stream()
-                .map(m -> new BtcCalculator.Flow(m.getKind(), m.getMovementDate(), m.getAmount(), m.getBtcQuantity()))
+                .map(m -> new BtcCalculator.Flow(m.getKind(), m.getExecutedAt(), m.getAmount(), m.getBtcQuantity()))
                 .toList();
     }
 
-    private static PortfolioMovementDTO toDto(InvestmentMovementEntity m) {
-        return new PortfolioMovementDTO(m.getMovementId(), m.getPositionId(), m.getKind(), m.getMovementDate(),
-                m.getAmount(), m.getBtcQuantity());
+    //---- A buy's fee comes out of the money paid; a sale's fee was taken before the money arrived.
+    static BigDecimal applied(MovementKindEnum kind, BigDecimal total, BigDecimal fee) {
+        return kind == MovementKindEnum.CONTRIBUTION ? total.subtract(fee) : total.add(fee);
     }
 
-    private static String defaultLabel(PortfolioPositionRequestDTO request) {
-        if (request.assetType() == AssetTypeEnum.BTC) {
-            return "Bitcoin";
-        }
-        return "CDI " + (request.cdiPercent() == null ? "" : request.cdiPercent().stripTrailingZeros().toPlainString() + "%");
+    private static PortfolioOperationDTO toDto(InvestmentMovementEntity m, CurrencyEnum currency) {
+        return new PortfolioOperationDTO(m.getMovementId(), m.getKind(), currency, m.getExecutedAt(), m.getAmount(),
+                m.getFee(), applied(m.getKind(), m.getAmount(), m.getFee()), m.getBtcQuantity(), m.getPrice(), m.getSource());
     }
 
     private static ResponseStatusException badRequest(String reason) {

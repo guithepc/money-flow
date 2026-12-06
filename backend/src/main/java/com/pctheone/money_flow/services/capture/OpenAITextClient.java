@@ -33,7 +33,7 @@ public class OpenAITextClient {
     }
 
     //---- Skips non-message items (reasoning, tool calls) and non-text content (refusals) instead of throwing.
-    static Optional<String> firstOutputText(Response response) {
+    public static Optional<String> firstOutputText(Response response) {
         return response.output().stream()
                 .map(ResponseOutputItem::message)
                 .flatMap(Optional::stream)

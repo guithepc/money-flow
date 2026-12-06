@@ -1,6 +1,7 @@
 package com.pctheone.money_flow.repositories;
 
 import com.pctheone.money_flow.entities.InvestmentPositionEntity;
+import com.pctheone.money_flow.enums.CurrencyEnum;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -11,4 +12,6 @@ public interface InvestmentPositionRepository extends JpaRepository<InvestmentPo
     List<InvestmentPositionEntity> findByOwnerIdOrderByPositionIdAsc(Integer ownerId);
 
     Optional<InvestmentPositionEntity> findByPositionIdAndOwnerId(Integer positionId, Integer ownerId);
+
+    Optional<InvestmentPositionEntity> findByOwnerIdAndCurrency(Integer ownerId, CurrencyEnum currency);
 }

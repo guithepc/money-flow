@@ -2,7 +2,6 @@ import {
   Mic,
   LayoutGrid,
   Wallet,
-  BarChart3,
   Settings,
   LogOut,
   Activity,
@@ -13,12 +12,13 @@ import { useLanguage } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { View } from '@/lib/types'
 
+// Ordem pedida pelo Guilherme (06/12): Painel, Registrar, Contas, Investimentos e, por último, Importar extrato
+// (o ícone de arquivo vem no PR da importação). Relatórios saiu do menu enquanto é só "em breve".
 const NAV: { icon: typeof LayoutGrid; view: View }[] = [
-  { icon: Mic, view: 'capture' },
   { icon: LayoutGrid, view: 'dashboard' },
+  { icon: Mic, view: 'capture' },
   { icon: Wallet, view: 'accounts' },
   { icon: TrendingUp, view: 'investments' },
-  { icon: BarChart3, view: 'reports' },
 ]
 
 const LABELS = {

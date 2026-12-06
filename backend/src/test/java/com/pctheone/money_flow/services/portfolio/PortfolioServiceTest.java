@@ -1,23 +1,19 @@
 package com.pctheone.money_flow.services.portfolio;
 
-import com.pctheone.money_flow.dto.PortfolioMovementRequestDTO;
+import com.pctheone.money_flow.dto.PortfolioOperationDTO;
+import com.pctheone.money_flow.dto.PortfolioOperationRequestDTO;
 import com.pctheone.money_flow.dto.PortfolioPositionDTO;
-import com.pctheone.money_flow.dto.PortfolioPositionRequestDTO;
 import com.pctheone.money_flow.dto.PortfolioPositionView;
 import com.pctheone.money_flow.dto.PortfolioSummaryDTO;
-import com.pctheone.money_flow.entities.CdiDailyRateEntity;
 import com.pctheone.money_flow.entities.MarketRateEntity;
 import com.pctheone.money_flow.entities.OwnerEntity;
-import com.pctheone.money_flow.enums.AssetTypeEnum;
 import com.pctheone.money_flow.enums.CurrencyEnum;
 import com.pctheone.money_flow.enums.MovementKindEnum;
 import com.pctheone.money_flow.enums.OnboardingStepEnum;
-import com.pctheone.money_flow.repositories.CdiDailyRateRepository;
-import com.pctheone.money_flow.repositories.InvestmentPositionRepository;
+import com.pctheone.money_flow.enums.OperationSourceEnum;
 import com.pctheone.money_flow.repositories.MarketRateRepository;
 import com.pctheone.money_flow.repositories.OwnerRepository;
 import com.pctheone.money_flow.services.PortfolioQueryService;
-import com.pctheone.money_flow.utils.Json;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,22 +31,19 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.anyMap;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.when;
-
-//---- Portfolio against a real database, valued on 01/11/2025 with October 2025's CDI and fixed quotes.
+//---- Bitcoin investments against a real database, with fixed quotes. The first case is the receipt Guilherme
+//---- sent on 2026-12-06: R$ 20.000,00 total, R$ 120,00 fee, 0,05397513 BTC at R$ 368.317,77, 23/11/2026 15:48.
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({PortfolioService.class, MarketDataService.class, PortfolioServiceTest.FixedClock.class})
 class PortfolioServiceTest {
 
-    static final Instant NOW = Instant.parse("2025-11-01T12:00:00Z");
+    static final Instant NOW = Instant.parse("2026-12-06T22:00:00Z");
+    static final Instant RECEIPT_TIME = Instant.parse("2026-11-23T18:48:00Z");
 
     @TestConfiguration
     static class FixedClock {
@@ -73,13 +66,7 @@ class PortfolioServiceTest {
     OwnerRepository ownerRepository;
 
     @Autowired
-    CdiDailyRateRepository cdiRepository;
-
-    @Autowired
     MarketRateRepository marketRateRepository;
-
-    @Autowired
-    InvestmentPositionRepository positionRepository;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -87,66 +74,52 @@ class PortfolioServiceTest {
     Integer owner;
 
     @BeforeEach
-    void setUp() throws Exception {
-        when(http.getJson(anyString(), anyMap())).thenReturn(Json.MAPPER.readTree("[]"));
-        cdiRepository.deleteAll();
-        CdiCalculatorTest.OCTOBER_2025.forEach((date, rate) -> cdiRepository.save(new CdiDailyRateEntity(date, rate)));
-        marketRateRepository.save(new MarketRateEntity(MarketDataService.BTC_BRL, new BigDecimal("500000"), NOW.minusSeconds(60), "test"));
+    void setUp() {
+        marketRateRepository.save(new MarketRateEntity(MarketDataService.BTC_BRL, new BigDecimal("400000"), NOW.minusSeconds(60), "test"));
         marketRateRepository.save(new MarketRateEntity(MarketDataService.BTC_EUR, new BigDecimal("80000"), NOW.minusSeconds(60), "test"));
         marketRateRepository.save(new MarketRateEntity(MarketDataService.EUR_BRL, new BigDecimal("6.25"), NOW.minusSeconds(3600), "test"));
         owner = createOwner("investor");
     }
 
     @Test
-    void cdbAtHundredTenPercentIsValuedWithTheStoredCdi() {
-        Integer cdb = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.CDI, "CDB Inter", null, new BigDecimal("110"), false)).positionId();
-        portfolio.addMovement(owner, cdb, contribution("2025-10-01", "1000", null));
-
-        PortfolioPositionDTO p = portfolio.summary(owner).positions().getFirst();
-        Assertions.assertEquals(new BigDecimal("1000.00"), p.invested());
-        Assertions.assertEquals(new BigDecimal("1014.04"), p.currentValue());
-        Assertions.assertEquals(new BigDecimal("14.04"), p.profit());
-        Assertions.assertEquals(new BigDecimal("1.40"), p.profitPercent());
-        Assertions.assertEquals(new BigDecimal("3.16"), p.incomeTax());
-        Assertions.assertEquals(new BigDecimal("1010.88"), p.netValue());
-        Assertions.assertEquals(new BigDecimal("162.25"), p.currentValueEur());
-        Assertions.assertFalse(p.stale());
-    }
-
-    @Test
-    void bitcoinBoughtInEurosIsValuedAtTheEuroQuote() {
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, CurrencyEnum.EUR, null, null)).positionId();
-        portfolio.addMovement(owner, btc, contribution("2025-06-01", "1500", "0.025"));
+    void theReceiptBuyIsValuedAtTheCurrentQuote() {
+        PortfolioOperationDTO op = portfolio.addOperation(owner, receiptBuy());
+        Assertions.assertEquals(new BigDecimal("19880.00"), op.applied());
+        Assertions.assertEquals(OperationSourceEnum.RECEIPT, op.source());
 
         PortfolioPositionDTO p = portfolio.summary(owner).positions().getFirst();
         Assertions.assertEquals("Bitcoin", p.label());
-        Assertions.assertEquals(new BigDecimal("0.02500000"), p.quantity());
-        Assertions.assertEquals(new BigDecimal("2000.00"), p.currentValue());
-        Assertions.assertEquals(new BigDecimal("500.00"), p.profit());
-        Assertions.assertEquals(new BigDecimal("33.33"), p.profitPercent());
-        Assertions.assertEquals(new BigDecimal("12500.00"), p.currentValueBrl());
+        Assertions.assertEquals(CurrencyEnum.BRL, p.currency());
+        Assertions.assertEquals(new BigDecimal("0.05397513"), p.quantity());
+        //---- The fee is part of what the coins cost.
+        Assertions.assertEquals(new BigDecimal("20000.00"), p.invested());
+        Assertions.assertEquals(new BigDecimal("370541.03"), p.averagePrice());
+        Assertions.assertEquals(new BigDecimal("21590.05"), p.currentValue());
+        Assertions.assertEquals(new BigDecimal("1590.05"), p.profit());
+        Assertions.assertEquals(new BigDecimal("7.95"), p.profitPercent());
+        Assertions.assertEquals(new BigDecimal("3454.41"), p.currentValueEur());
         Assertions.assertFalse(p.stale());
     }
 
     @Test
-    void summaryAddsUpPositionsInBothCurrencies() {
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, "Carteira fria", CurrencyEnum.BRL, null, null)).positionId();
-        portfolio.addMovement(owner, btc, contribution("2025-06-01", "4000", "0.01"));
-        Integer lci = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.CDI, "LCI", null, new BigDecimal("100"), true)).positionId();
-        portfolio.addMovement(owner, lci, contribution("2025-10-01", "1000", null));
+    void eachCurrencyHasItsOwnPositionAndTheTotalsAddUp() {
+        portfolio.addOperation(owner, receiptBuy());
+        portfolio.addOperation(owner, op(MovementKindEnum.CONTRIBUTION, CurrencyEnum.EUR, "2026-12-01T10:00:00Z", "1500", "5", "0.025", null));
+        portfolio.addOperation(owner, op(MovementKindEnum.CONTRIBUTION, CurrencyEnum.BRL, "2026-12-02T10:00:00Z", "1000", "0", "0.0025", null));
 
         PortfolioSummaryDTO s = portfolio.summary(owner);
-        //---- 0.01 x 500,000 = 5,000 BRL plus the LCI's 1,012.76.
-        Assertions.assertEquals(new BigDecimal("6012.76"), s.totalBrl());
-        Assertions.assertEquals(new BigDecimal("6.25"), s.eurBrl());
-        Assertions.assertEquals(new BigDecimal("0.00"), s.positions().get(1).incomeTax());
+        Assertions.assertEquals(2, s.positions().size());
+        Assertions.assertEquals(new BigDecimal("0.05647513"), s.positions().getFirst().quantity());
+        Assertions.assertEquals("Bitcoin (EUR)", s.positions().get(1).label());
+        //---- BRL 0.05647513 x 400,000 = 22,590.05; EUR 0.025 x 80,000 = 2,000 = 12,500 BRL.
+        Assertions.assertEquals(new BigDecimal("35090.05"), s.totalBrl());
+        Assertions.assertEquals(3, portfolio.operations(owner).size());
+        Assertions.assertEquals(Instant.parse("2026-12-02T10:00:00Z"), portfolio.operations(owner).getFirst().executedAt());
     }
 
     @Test
     void agentViewIsInReaisAndScopedToTheOwner() {
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, CurrencyEnum.EUR, null, null)).positionId();
-        portfolio.addMovement(owner, btc, contribution("2025-06-01", "1500", "0.025"));
-
+        portfolio.addOperation(owner, op(MovementKindEnum.CONTRIBUTION, CurrencyEnum.EUR, "2026-12-01T10:00:00Z", "1500", "0", "0.025", null));
         List<PortfolioPositionView> views = query.positions(owner);
         Assertions.assertEquals(1, views.size());
         PortfolioPositionView v = views.getFirst();
@@ -156,90 +129,76 @@ class PortfolioServiceTest {
         Assertions.assertEquals(new BigDecimal("2000.00"), v.currentValueEur());
         Assertions.assertEquals(new BigDecimal("3125.00"), v.profitBrl());
         Assertions.assertNotNull(v.pricedAt());
-
         Assertions.assertTrue(query.positions(createOwner("other")).isEmpty());
     }
 
     @Test
-    void anotherOwnerCannotTouchThePosition() {
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, null, null, null)).positionId();
-        Integer intruder = createOwner("intruder");
+    void aSaleTakesCoinsAtTheAverageCost() {
+        portfolio.addOperation(owner, receiptBuy());
+        PortfolioOperationDTO sale = portfolio.addOperation(owner,
+                op(MovementKindEnum.WITHDRAWAL, CurrencyEnum.BRL, "2026-12-01T10:00:00Z", "9900", "100", "0.02697513", null));
+        Assertions.assertEquals(new BigDecimal("10000.00"), sale.applied());
+        PortfolioPositionDTO p = portfolio.summary(owner).positions().getFirst();
+        Assertions.assertEquals(new BigDecimal("0.02700000"), p.quantity());
+        Assertions.assertEquals(new BigDecimal("10004.61"), p.invested());
+    }
+
+    @Test
+    void aSaleBeforeTheBuyIsRefused() {
+        portfolio.addOperation(owner, receiptBuy());
+        ResponseStatusException e = Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.addOperation(owner,
+                op(MovementKindEnum.WITHDRAWAL, CurrencyEnum.BRL, "2026-11-20T10:00:00Z", "5000", "0", "0.01", null)));
+        Assertions.assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
+        Assertions.assertEquals(1, portfolio.operations(owner).size());
+    }
+
+    @Test
+    void deletingABuyThatALaterSaleNeedsIsRefused() {
+        Integer buy = portfolio.addOperation(owner, receiptBuy()).operationId();
+        Integer sale = portfolio.addOperation(owner,
+                op(MovementKindEnum.WITHDRAWAL, CurrencyEnum.BRL, "2026-12-01T10:00:00Z", "4000", "0", "0.01", null)).operationId();
+        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.deleteOperation(owner, buy));
+        portfolio.deleteOperation(owner, sale);
+        portfolio.deleteOperation(owner, buy);
+        Assertions.assertTrue(portfolio.summary(owner).positions().isEmpty());
+    }
+
+    @Test
+    void anotherOwnerCannotDeleteTheOperation() {
+        Integer buy = portfolio.addOperation(owner, receiptBuy()).operationId();
         ResponseStatusException e = Assertions.assertThrows(ResponseStatusException.class,
-                () -> portfolio.addMovement(intruder, btc, contribution("2025-06-01", "100", "0.001")));
+                () -> portfolio.deleteOperation(createOwner("intruder"), buy));
         Assertions.assertEquals(HttpStatus.NOT_FOUND, e.getStatusCode());
-        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.deletePosition(intruder, btc));
-        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.movementsOf(intruder, btc));
     }
 
     @Test
-    void cannotSellMoreBitcoinThanHeld() {
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, null, null, null)).positionId();
-        portfolio.addMovement(owner, btc, contribution("2025-06-01", "1000", "0.002"));
-        ResponseStatusException e = Assertions.assertThrows(ResponseStatusException.class,
-                () -> portfolio.addMovement(owner, btc, new PortfolioMovementRequestDTO(MovementKindEnum.WITHDRAWAL, LocalDate.parse("2025-07-01"), new BigDecimal("2000"), new BigDecimal("0.003"))));
-        Assertions.assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
-    }
-
-    @Test
-    void aSaleDatedBeforeTheBuyIsRefused() {
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, null, null, null)).positionId();
-        portfolio.addMovement(owner, btc, contribution("2025-10-10", "5000", "1"));
-        ResponseStatusException e = Assertions.assertThrows(ResponseStatusException.class,
-                () -> portfolio.addMovement(owner, btc, withdrawal("2025-10-01", "2500", "0.5")));
-        Assertions.assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
-        Assertions.assertEquals(new BigDecimal("1.00000000"), portfolio.summary(owner).positions().getFirst().quantity());
-    }
-
-    @Test
-    void deletingABuyThatLaterSalesNeedIsRefused() {
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, null, null, null)).positionId();
-        Integer buy = portfolio.addMovement(owner, btc, contribution("2025-10-01", "5000", "1")).movementId();
-        portfolio.addMovement(owner, btc, withdrawal("2025-10-10", "2500", "0.5"));
-        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.deleteMovement(owner, buy));
-        Assertions.assertEquals(2, portfolio.movementsOf(owner, btc).size());
-    }
-
-    @Test
-    void cdiWithdrawalBeyondTheBalanceIsRefusedButRoundingIsTolerated() {
-        Integer cdb = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.CDI, "CDB", null, new BigDecimal("100"), false)).positionId();
-        Integer in = portfolio.addMovement(owner, cdb, contribution("2025-10-01", "1000", null)).movementId();
-        //---- Worth 1,012.76 on 01/11: R$ 0.50 over is rounding against the bank, R$ 50 over is a mistake.
-        Assertions.assertThrows(ResponseStatusException.class,
-                () -> portfolio.addMovement(owner, cdb, withdrawal("2025-11-01", "1062.76", null)));
-        Integer out = portfolio.addMovement(owner, cdb, withdrawal("2025-11-01", "1013.26", null)).movementId();
-        Assertions.assertEquals(new BigDecimal("0.00"), portfolio.summary(owner).positions().getFirst().currentValue());
-        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.deleteMovement(owner, in));
-        portfolio.deleteMovement(owner, out);
-        portfolio.deleteMovement(owner, in);
-    }
-
-    @Test
-    void invalidInputIsRejected() {
-        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.createPosition(owner,
-                new PortfolioPositionRequestDTO(AssetTypeEnum.CDI, "CDB", null, null, false)));
-        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.createPosition(owner,
-                new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, "BTC", CurrencyEnum.USD, null, null)));
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, null, null, null)).positionId();
-        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.addMovement(owner, btc, contribution("2025-06-01", "1000", null)));
-        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.addMovement(owner, btc, contribution("2025-12-01", "1000", "0.01")));
-        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.addMovement(owner, btc, contribution("2025-06-01", "-5", "0.01")));
+    void numbersThatDoNotAddUpAreRefused() {
+        //---- 0.05397513 x 368,317.77 = 19,880.00, but the applied value here is 18,880.00: a misread digit.
+        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.addOperation(owner,
+                op(MovementKindEnum.CONTRIBUTION, CurrencyEnum.BRL, "2026-11-23T18:48:00Z", "19000", "120", "0.05397513", "368317.77")));
+        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.addOperation(owner,
+                op(MovementKindEnum.CONTRIBUTION, CurrencyEnum.BRL, "2026-11-23T18:48:00Z", "100", "100", "0.001", null)));
+        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.addOperation(owner,
+                op(MovementKindEnum.CONTRIBUTION, CurrencyEnum.USD, "2026-11-23T18:48:00Z", "100", "0", "0.001", null)));
+        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.addOperation(owner,
+                op(MovementKindEnum.CONTRIBUTION, CurrencyEnum.BRL, "2026-12-08T10:00:00Z", "100", "0", "0.001", null)));
+        Assertions.assertThrows(ResponseStatusException.class, () -> portfolio.addOperation(owner,
+                op(MovementKindEnum.CONTRIBUTION, CurrencyEnum.BRL, "2026-11-23T18:48:00Z", "100", "0", null, null)));
     }
 
     @Test
     void oldQuoteIsShownButFlaggedStale() {
-        marketRateRepository.save(new MarketRateEntity(MarketDataService.BTC_BRL, new BigDecimal("450000"), NOW.minusSeconds(6 * 3600), "test"));
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, null, null, null)).positionId();
-        portfolio.addMovement(owner, btc, contribution("2025-06-01", "4000", "0.01"));
+        marketRateRepository.save(new MarketRateEntity(MarketDataService.BTC_BRL, new BigDecimal("350000"), NOW.minusSeconds(6 * 3600), "test"));
+        portfolio.addOperation(owner, receiptBuy());
         PortfolioPositionDTO p = portfolio.summary(owner).positions().getFirst();
-        Assertions.assertEquals(new BigDecimal("4500.00"), p.currentValue());
+        Assertions.assertEquals(new BigDecimal("18891.30"), p.currentValue());
         Assertions.assertTrue(p.stale());
     }
 
     @Test
     void withoutAnyQuoteTheValueIsUnknown() {
         marketRateRepository.deleteAll();
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, null, null, null)).positionId();
-        portfolio.addMovement(owner, btc, contribution("2025-06-01", "4000", "0.01"));
+        portfolio.addOperation(owner, receiptBuy());
         PortfolioPositionDTO p = portfolio.summary(owner).positions().getFirst();
         Assertions.assertNull(p.currentValue());
         Assertions.assertNull(p.profit());
@@ -247,35 +206,26 @@ class PortfolioServiceTest {
     }
 
     @Test
-    void deletingAPositionTakesItsMovements() {
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, null, null, null)).positionId();
-        Integer movement = portfolio.addMovement(owner, btc, contribution("2025-06-01", "4000", "0.01")).movementId();
-        portfolio.deleteMovement(owner, movement);
-        Assertions.assertTrue(portfolio.movementsOf(owner, btc).isEmpty());
-        portfolio.deletePosition(owner, btc);
-        Assertions.assertTrue(portfolio.summary(owner).positions().isEmpty());
-    }
-
-    @Test
-    void deletingTheOwnerTakesThePortfolio() {
-        Integer btc = portfolio.createPosition(owner, new PortfolioPositionRequestDTO(AssetTypeEnum.BTC, null, null, null, null)).positionId();
-        portfolio.addMovement(owner, btc, contribution("2025-06-01", "4000", "0.01"));
+    void deletingTheOwnerTakesTheInvestments() {
+        portfolio.addOperation(owner, receiptBuy());
         jdbcTemplate.update("DELETE FROM owner WHERE owner_id = ?", owner);
         Assertions.assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM investment_position WHERE owner_id = ?", Integer.class, owner));
         Assertions.assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM investment_movement WHERE owner_id = ?", Integer.class, owner));
     }
 
-    private static PortfolioMovementRequestDTO contribution(String date, String amount, String qty) {
-        return new PortfolioMovementRequestDTO(MovementKindEnum.CONTRIBUTION, LocalDate.parse(date), new BigDecimal(amount),
-                qty == null ? null : new BigDecimal(qty));
+    static PortfolioOperationRequestDTO receiptBuy() {
+        return new PortfolioOperationRequestDTO(MovementKindEnum.CONTRIBUTION, CurrencyEnum.BRL, RECEIPT_TIME,
+                new BigDecimal("20000.00"), new BigDecimal("120.00"), new BigDecimal("0.05397513"),
+                new BigDecimal("368317.77"), OperationSourceEnum.RECEIPT);
     }
 
-    private static PortfolioMovementRequestDTO withdrawal(String date, String amount, String qty) {
-        return new PortfolioMovementRequestDTO(MovementKindEnum.WITHDRAWAL, LocalDate.parse(date), new BigDecimal(amount),
-                qty == null ? null : new BigDecimal(qty));
+    static PortfolioOperationRequestDTO op(MovementKindEnum kind, CurrencyEnum currency, String at, String total, String fee,
+                                           String qty, String price) {
+        return new PortfolioOperationRequestDTO(kind, currency, Instant.parse(at), new BigDecimal(total), new BigDecimal(fee),
+                qty == null ? null : new BigDecimal(qty), price == null ? null : new BigDecimal(price), null);
     }
 
-    //---- Setters instead of the all-args constructor, which changes when the Telegram columns go away.
+    //---- Setters instead of the all-args constructor, which changes when columns go away.
     private Integer createOwner(String prefix) {
         OwnerEntity owner = new OwnerEntity();
         owner.setName(prefix);

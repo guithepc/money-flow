@@ -1,8 +1,6 @@
 package com.pctheone.money_flow.services.portfolio;
 
-import com.pctheone.money_flow.entities.CdiDailyRateEntity;
 import com.pctheone.money_flow.entities.MarketRateEntity;
-import com.pctheone.money_flow.repositories.CdiDailyRateRepository;
 import com.pctheone.money_flow.repositories.MarketRateRepository;
 import com.pctheone.money_flow.utils.Json;
 import org.junit.jupiter.api.Assertions;
@@ -16,17 +14,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-//---- Market data with the network replaced: fallbacks, last value kept, CDI backfill.
+//---- Market data with the network replaced: fallbacks and the last value kept.
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({PortfolioService.class, MarketDataService.class, PortfolioServiceTest.FixedClock.class})
@@ -41,13 +36,9 @@ class MarketDataServiceTest {
     @Autowired
     MarketRateRepository marketRateRepository;
 
-    @Autowired
-    CdiDailyRateRepository cdiRepository;
-
     @BeforeEach
     void clean() {
         marketRateRepository.deleteAll();
-        cdiRepository.deleteAll();
     }
 
     @Test
@@ -88,31 +79,5 @@ class MarketDataServiceTest {
         when(http.getJson(contains("sgs.21619"), anyMap())).thenReturn(Json.MAPPER.readTree("[{\"data\":\"31/10/2025\",\"valor\":\"6.2360\"}]"));
         Assertions.assertTrue(marketData.refreshEurBrl());
         Assertions.assertEquals(0, new BigDecimal("6.236").compareTo(marketData.rate(MarketDataService.EUR_BRL).orElseThrow().getValue()));
-    }
-
-    @Test
-    void cdiIsFetchedFromTheFirstNeededDayAndOnlyTheGapAfterwards() throws Exception {
-        when(http.getJson(startsWith("https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=01/10/2025&dataFinal=01/11/2025"), anyMap()))
-                .thenReturn(Json.MAPPER.readTree("[{\"data\":\"30/10/2025\",\"valor\":\"0.055131\"},{\"data\":\"31/10/2025\",\"valor\":\"0.055131\"}]"));
-        marketData.ensureCdiSince(LocalDate.of(2025, 10, 1));
-        Assertions.assertEquals(2, cdiRepository.count());
-
-        //---- A contribution dated earlier: only the days before the oldest stored are asked for.
-        when(http.getJson(contains("dataInicial=01/09/2025&dataFinal=29/10/2025"), anyMap()))
-                .thenReturn(Json.MAPPER.readTree("[{\"data\":\"01/09/2025\",\"valor\":\"0.055131\"}]"));
-        when(http.getJson(contains("dataInicial=01/11/2025&dataFinal=01/11/2025"), anyMap()))
-                .thenReturn(Json.MAPPER.readTree("[]"));
-        marketData.ensureCdiSince(LocalDate.of(2025, 9, 1));
-        Assertions.assertEquals(3, cdiRepository.count());
-        Map<LocalDate, BigDecimal> rates = marketData.cdiRates(LocalDate.of(2025, 9, 1), LocalDate.of(2025, 11, 1));
-        Assertions.assertEquals(3, rates.size());
-    }
-
-    @Test
-    void cdiFailureKeepsWhatIsStored() throws Exception {
-        cdiRepository.save(new CdiDailyRateEntity(LocalDate.of(2025, 10, 31), new BigDecimal("0.055131")));
-        when(http.getJson(contains("sgs.12"), anyMap())).thenThrow(new IOException("timeout"));
-        marketData.ensureCdiSince(LocalDate.of(2025, 10, 1));
-        Assertions.assertEquals(1, cdiRepository.count());
     }
 }
