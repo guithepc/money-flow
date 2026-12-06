@@ -15,6 +15,8 @@ services:
       # Owners que enxergam a aba Admin (volumetria). Default: owner 1 (Guilherme).
       APP_ADMIN_OWNER_IDS: ${APP_ADMIN_OWNER_IDS:-1}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
+      # Optional: CoinGecko demo key, only used when the Binance BTC quote fails (PCT-117).
+      COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
       SPRING_PROFILES_ACTIVE: prod
     labels:
       traefik.enable: "true"

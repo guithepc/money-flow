@@ -66,7 +66,7 @@ export interface MonthlyIncomeExpense {
 }
 
 /** Seções navegáveis da sidebar. */
-export type View = 'capture' | 'dashboard' | 'accounts' | 'reports' | 'settings' | 'admin'
+export type View = 'capture' | 'dashboard' | 'accounts' | 'investments' | 'reports' | 'settings' | 'admin'
 
 /** category_type ENUM do backend. */
 export type CategoryType = 'EXPENSE' | 'INCOME'

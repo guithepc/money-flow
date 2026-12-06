@@ -4,6 +4,7 @@ import { Dashboard } from '@/pages/Dashboard'
 import { Capture } from '@/pages/Capture'
 import { Onboarding } from '@/pages/Onboarding'
 import { Accounts } from '@/pages/Accounts'
+import { Investments } from '@/pages/Investments'
 import { Settings } from '@/pages/Settings'
 import { Admin } from '@/pages/Admin'
 import { Login } from '@/pages/Login'
@@ -114,6 +115,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
             {view === 'capture' && <Capture onOpenDashboard={() => setView('dashboard')} />}
             {view === 'dashboard' && <Dashboard />}
             {view === 'accounts' && <Accounts />}
+            {view === 'investments' && <Investments />}
             {view === 'reports' && <Placeholder title="Relatórios" />}
             {view === 'settings' && <Settings />}
             {view === 'admin' && admin && <Admin />}

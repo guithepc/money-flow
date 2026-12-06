@@ -17,6 +17,7 @@ import type {
   TransactionUpdate,
 } from './types'
 import { clearToken, getToken, setToken } from './auth'
+import type { BtcReceipt, NewOperation, PortfolioOperation, PortfolioSummary } from './portfolio'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api'
 
@@ -229,6 +230,21 @@ export const transactionsApi = {
 
   /** Exclui a transação; o backend reverte o saldo da conta (gasto devolve, entrada tira). */
   remove: (id: number) => del<void>(`/transactions/${id}`, undefined),
+}
+
+/** Investimentos (PCT-117): só Bitcoin, valorizado no backend. */
+export const portfolioApi = {
+  summary: () => get<PortfolioSummary>('/portfolio'),
+  operations: () => get<PortfolioOperation[]>('/portfolio/operations'),
+  addOperation: (body: NewOperation) => post<PortfolioOperation>('/portfolio/operations', body),
+  removeOperation: (id: number) => del<void>(`/portfolio/operations/${id}`, undefined),
+
+  /** Lê o print do comprovante e devolve os campos para conferir; não salva nada. ApiError 422 se não for comprovante. */
+  readReceipt: (image: File) => {
+    const form = new FormData()
+    form.append('image', image, image.name || 'comprovante.png')
+    return request<BtcReceipt>('POST', '/portfolio/operations/receipt', { form })
+  },
 }
 
 export const categoriesApi = {

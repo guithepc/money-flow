@@ -2,26 +2,28 @@ import {
   Mic,
   LayoutGrid,
   Wallet,
-  BarChart3,
   Settings,
   LogOut,
   Activity,
+  TrendingUp,
 } from 'lucide-react'
 import { LogoMark } from '@/components/Logo'
 import { useLanguage } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { View } from '@/lib/types'
 
+// Ordem pedida pelo Guilherme (06/12): Painel, Registrar, Contas, Investimentos e, por último, Importar extrato
+// (o ícone de arquivo vem no PR da importação). Relatórios saiu do menu enquanto é só "em breve".
 const NAV: { icon: typeof LayoutGrid; view: View }[] = [
-  { icon: Mic, view: 'capture' },
   { icon: LayoutGrid, view: 'dashboard' },
+  { icon: Mic, view: 'capture' },
   { icon: Wallet, view: 'accounts' },
-  { icon: BarChart3, view: 'reports' },
+  { icon: TrendingUp, view: 'investments' },
 ]
 
 const LABELS = {
-  pt: { capture: 'Registrar', dashboard: 'Dashboard', accounts: 'Contas', reports: 'Relatórios', settings: 'Configurações', admin: 'Admin', logout: 'Sair' },
-  en: { capture: 'Register', dashboard: 'Dashboard', accounts: 'Accounts', reports: 'Reports', settings: 'Settings', admin: 'Admin', logout: 'Log out' },
+  pt: { capture: 'Registrar', dashboard: 'Dashboard', accounts: 'Contas', investments: 'Investimentos', reports: 'Relatórios', settings: 'Configurações', admin: 'Admin', logout: 'Sair' },
+  en: { capture: 'Register', dashboard: 'Dashboard', accounts: 'Accounts', investments: 'Investments', reports: 'Reports', settings: 'Settings', admin: 'Admin', logout: 'Log out' },
 } as const
 
 interface SidebarProps {
