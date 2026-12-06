@@ -6,6 +6,7 @@ import com.pctheone.money_flow.services.TransactionsService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
@@ -80,6 +81,14 @@ public class TransactionsController {
         log.info("Total spent ranked by category processed - {} categories.", result.size());
 
         return ResponseEntity.ok(result);
+    }
+
+    //---- Manual entry (dashboard "+"): the service validates ownership, category type, amount and date.
+    @PostMapping
+    public ResponseEntity<TransactionDTO> createTransaction(@RequestBody TransactionCreateRequestDTO request){
+        Integer ownerId = getOwnerId();
+        log.info("Manual transaction requested: type={}, accountId={}, ownerId={}", request == null ? null : request.getOperationType(), request == null ? null : request.getAccountId(), ownerId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(transactionsService.createTransaction(request, ownerId));
     }
 
     @PutMapping("/{id}")

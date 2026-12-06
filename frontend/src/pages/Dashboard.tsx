@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDownRight, ArrowUpRight, Eye, EyeOff, Scale } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, Eye, EyeOff, Plus, Scale } from 'lucide-react'
 import { AccountSwitcher } from '@/components/AccountSwitcher'
 import { KpiStrip } from '@/components/KpiStrip'
 import { CategoryDonut } from '@/components/CategoryDonut'
@@ -7,6 +7,7 @@ import { BalanceHistoryChart } from '@/components/BalanceHistoryChart'
 import { IncomeExpenseChart } from '@/components/IncomeExpenseChart'
 import { RecentTransactions } from '@/components/RecentTransactions'
 import { EditTransactionDialog } from '@/components/EditTransactionDialog'
+import { NewTransactionDialog } from '@/components/NewTransactionDialog'
 import { PeriodPicker } from '@/components/PeriodPicker'
 import { useCurrency } from '@/contexts/CurrencyContext'
 import { useReports } from '@/hooks/useReports'
@@ -21,6 +22,8 @@ export function Dashboard() {
   // null = "Todas as contas" (agregado). Ao selecionar, os hooks repassam accountId.
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null)
   const [editing, setEditing] = useState<Transaction | null>(null)
+  // Botão "+": lançamento manual, sem IA.
+  const [adding, setAdding] = useState(false)
 
   const {
     valuesVisible,
@@ -89,6 +92,16 @@ export function Dashboard() {
           <p className="text-[15px] text-fg-muted">Suas finanças organizadas em 5 segundos.</p>
         </div>
         <div className="flex flex-wrap items-stretch gap-3">
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            disabled={!ready}
+            className="flex items-center gap-2 bg-brand px-4 text-sm font-semibold uppercase tracking-[0.04em] text-black transition-opacity duration-150 hover:opacity-90 disabled:opacity-50"
+            title="Adicionar gasto ou entrada"
+          >
+            <Plus className="size-4" strokeWidth={2.2} />
+            Nova operação
+          </button>
           <PeriodPicker
             range={draftRange}
             onChange={setDraftRange}
@@ -158,6 +171,21 @@ export function Dashboard() {
           onSelect={setEditing}
         />
       </section>
+
+      {adding && (
+        <NewTransactionDialog
+          accounts={accounts}
+          initialCurrency={currency}
+          initialAccountId={activeAccountId}
+          onClose={() => setAdding(false)}
+          onSaved={() => {
+            setAdding(false)
+            reports.reload()
+            transactions.reload()
+            refreshAccounts()
+          }}
+        />
+      )}
 
       {editing && (
         <EditTransactionDialog

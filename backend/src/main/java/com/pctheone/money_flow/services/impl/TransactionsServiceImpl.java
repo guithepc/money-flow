@@ -229,6 +229,69 @@ public class TransactionsServiceImpl implements TransactionsService {
         return Optional.of(new DeletedTransactionDTO(transactions.getDescription(), transactions.getAmount(), transactions.getAccount().getCurrency()));
     }
 
+    //---- Oldest date a manual entry may carry; anything earlier is almost certainly a typo.
+    private static final LocalDate OLDEST_MANUAL_DATE = LocalDate.of(2000, 1, 1);
+
+    @Override
+    @Transactional
+    public TransactionDTO createTransaction(TransactionCreateRequestDTO request, Integer ownerId) {
+        if (request == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Body is required");
+        }
+        CategoryTypeEnum expectedType = switch (request.getOperationType() == null ? OperationTypeEnum.TRANSFER : request.getOperationType()) {
+            case EXPENSE -> CategoryTypeEnum.EXPENSE;
+            case INCOME -> CategoryTypeEnum.INCOME;
+            case TRANSFER -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Operation type must be EXPENSE or INCOME");
+        };
+
+        if (request.getAccountId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Account is required");
+        }
+        AccountEntity account = accountRepository.findByAccountIdAndOwnerOwnerId(request.getAccountId(), ownerId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Account does not belong to the authenticated user"));
+
+        BigDecimal amount = request.getAmount();
+        if (amount == null || amount.signum() <= 0 || amount.stripTrailingZeros().scale() > 2) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Amount must be positive with at most 2 decimals");
+        }
+
+        if (request.getCategoryId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Category is required");
+        }
+        CategoryEntity category = categoryRepository.findByCategoryIdAndOwnerOwnerId(request.getCategoryId(), ownerId)
+                .orElseThrow(() -> new CategoryNotFoundException("Category doesn't exist"));
+        if (category.getType() != expectedType) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Category type doesn't match the operation");
+        }
+
+        //---- One day of slack: the server runs in UTC and a user east of it may already be on tomorrow.
+        LocalDate date = request.getDate() == null ? LocalDate.now() : request.getDate();
+        if (date.isAfter(LocalDate.now().plusDays(1)) || date.isBefore(OLDEST_MANUAL_DATE)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Date can't be in the future");
+        }
+
+        String description = request.getDescription() == null ? "" : request.getDescription().trim();
+        if (description.isEmpty()) description = category.getDescription();
+        if (description.length() > 255) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Description must have at most 255 characters");
+        }
+
+        Integer accountId = account.getAccountId();
+        Integer id;
+        if (expectedType == CategoryTypeEnum.EXPENSE) {
+            id = transactionsRepository.insertSingleExpense(ownerId, accountId, category.getCategoryId(), description, date, amount);
+            accountRepository.decrementBalance(accountId, amount);
+        } else {
+            id = transactionsRepository.insertSingleIncome(ownerId, accountId, category.getCategoryId(), description, date, amount);
+            accountRepository.incrementBalance(accountId, amount);
+        }
+
+        //---- Read back for the trigger-assigned display number.
+        TransactionsEntity saved = transactionsRepository.findById(id).orElseThrow();
+        return new TransactionDTO(id, description, amount, date, category.getDescription(), saved.getOperationType(),
+                account.getCurrency(), category.getCategoryId(), saved.getDisplayNumber());
+    }
+
     @Override
     @Transactional
     public TransactionDTO updateTransaction(Integer id, TransactionUpdateRequestDTO request, Integer ownerId) {

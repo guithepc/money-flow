@@ -14,6 +14,7 @@ import type {
   TimeSeriesPoint,
   TotalAmount,
   Transaction,
+  TransactionCreate,
   TransactionUpdate,
 } from './types'
 import { clearToken, getToken, setToken } from './auth'
@@ -223,6 +224,9 @@ export const reportsApi = {
 export const transactionsApi = {
   list: (range: DateRange, scope?: ReportScope) =>
     get<Transaction[]>('/transactions', reportParams(range, scope)),
+
+  /** Lançamento manual (botão "+" do dashboard); o backend move o saldo da conta. */
+  create: (body: TransactionCreate) => post<Transaction>('/transactions', body),
 
   /** Edita descrição, categoria e valor; o backend ajusta o saldo da conta pela diferença. */
   update: (id: number, body: TransactionUpdate) => put<Transaction>(`/transactions/${id}`, body),
