@@ -158,7 +158,7 @@ public class PasswordResetService {
         String token = transactionTemplate.execute(status -> issueToken(owner.getOwnerId()));
         String link = frontendUrl + "/reset-password?token=" + token;
         //---- Key derived from the token: a retry of this same send can't deliver two emails.
-        EmailMessage email = PasswordResetEmails.link(owner.getEmail(), owner.getName(), link, TOKEN_TTL_MINUTES,
+        EmailMessage email = PasswordResetEmails.link(owner.getEmail(), owner.getName(), link, frontendUrl, TOKEN_TTL_MINUTES,
                 languageOf(owner), "password-reset-" + hash(token).substring(0, 32));
         emailSender.send(email);
         log.info("Password reset link sent to owner {}.", owner.getOwnerId());

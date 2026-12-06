@@ -47,7 +47,8 @@ public class PasswordResetServiceTest {
         String token = fixture.lastTokenSentTo(EMAIL);
         EmailMessage email = fixture.sentEmails().getFirst();
         Assertions.assertEquals("Money Flow: reset your password", email.subject());
-        Assertions.assertTrue(email.text().startsWith("Hi Owner,"), email.text());
+        Assertions.assertTrue(email.text().startsWith("Let's set a new password, Owner."), email.text());
+        Assertions.assertTrue(email.html().contains(PasswordResetTestFixture.FRONTEND_URL + "/icon-192.png"), "logo from the app");
         Assertions.assertTrue(email.text().contains(PasswordResetTestFixture.FRONTEND_URL + "/reset-password?token=" + token));
         Assertions.assertTrue(email.html().contains(PasswordResetTestFixture.FRONTEND_URL + "/reset-password?token=" + token));
         Assertions.assertTrue(email.idempotencyKey().startsWith("password-reset-"));
@@ -116,6 +117,17 @@ public class PasswordResetServiceTest {
         Mockito.doThrow(new EmailDeliveryException("HTTP 502")).when(fixture.emailSender).send(ArgumentMatchers.any());
 
         Assertions.assertDoesNotThrow(() -> service.requestReset(EMAIL));
+    }
+
+    @Test
+    void firstNameIsCapitalized() {
+        owner.setName("guilherme silva");
+        owner.setLanguage("pt");
+
+        service.requestReset(EMAIL);
+
+        EmailMessage email = fixture.sentEmails().getFirst();
+        Assertions.assertTrue(email.text().startsWith("Vamos criar uma senha nova, Guilherme."), email.text());
     }
 
     @Test
