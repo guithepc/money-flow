@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { LayoutGrid, Loader2, Mic, Pencil, SendHorizontal, Square, Undo2 } from 'lucide-react'
+import { LayoutGrid, Loader2, Pencil, SendHorizontal, Undo2 } from 'lucide-react'
 import { EditTransactionDialog } from '@/components/EditTransactionDialog'
 import { VoiceOrb, type OrbMode } from '@/components/VoiceOrb'
 import { LogoMark } from '@/components/Logo'
@@ -415,7 +415,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
   const registered = result?.response.status === 'REGISTERED' ? result.response.transaction : null
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background">
+    <main className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-background">
       <header className="flex items-center justify-between px-5 pt-5">
         <span className="flex items-center gap-2.5">
           <LogoMark className="text-fg" />
@@ -457,27 +457,13 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
           aria-label={phase === 'recording' ? ui.stop : ui.record}
           className="group relative flex size-56 items-center justify-center rounded-full outline-none transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-brand/60 active:scale-95 disabled:opacity-60"
         >
-          <VoiceOrb mode={orbMode} analyserRef={analyserRef} className="absolute inset-0 size-full" />
-          <span
-            className={cn(
-              'relative flex size-14 items-center justify-center rounded-full border backdrop-blur-sm transition-colors',
-              phase === 'recording'
-                ? 'border-negative/50 bg-negative/15 text-negative'
-                : captured && phase === 'idle'
-                  ? 'border-data/50 bg-data/15 text-data'
-                  : 'border-brand/40 bg-background/60 text-brand group-hover:bg-brand/15',
-            )}
-          >
-            {phase === 'sending' ? (
-              <Loader2 className="size-6 animate-spin" strokeWidth={1.8} />
-            ) : captured && phase === 'idle' ? (
-              <CapturedCheck key={captured.key} />
-            ) : phase === 'recording' ? (
-              <Square className="size-5" strokeWidth={1.8} fill="currentColor" />
-            ) : (
-              <Mic className="size-6" strokeWidth={1.8} />
-            )}
-          </span>
+          {/* O canvas passa das bordas do botão: os picos da voz não são cortados. */}
+          <VoiceOrb
+            mode={orbMode}
+            analyserRef={analyserRef}
+            className="pointer-events-none absolute -inset-1/2 size-[200%] max-w-none"
+          />
+          {phase === 'sending' && <Loader2 className="relative size-7 animate-spin text-brand" strokeWidth={1.8} />}
         </button>
 
         <div className="flex flex-col items-center gap-2" aria-live="polite">
@@ -655,13 +641,3 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
   )
 }
 
-/** Check animado de "áudio captado": o círculo pulsa e o traço se desenha. */
-function CapturedCheck() {
-  return (
-    <span aria-hidden className="flex animate-[checkPop_380ms_ease-out_both] items-center justify-center">
-      <svg viewBox="0 0 24 24" className="size-8" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M5 12.5l4.5 4.5L19 7.5" strokeDasharray={30} className="animate-[checkDraw_420ms_ease-out_120ms_both]" />
-      </svg>
-    </span>
-  )
-}

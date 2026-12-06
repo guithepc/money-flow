@@ -41,6 +41,8 @@ export function VoiceOrb({
     let level = 0
     let color = [...COLORS[modeRef.current]]
     let freq: Uint8Array<ArrayBuffer> | null = null
+    let shownMode = modeRef.current
+    let modeSince = performance.now()
     const projected = nodes.map(() => ({ x: 0, y: 0, z: 0 }))
 
     function resize() {
@@ -66,7 +68,13 @@ export function VoiceOrb({
       const size = Math.min(width, height)
       const cx = width / 2
       const cy = height / 2
-      const base = size * 0.3
+      // O canvas é maior que o botão: a esfera ocupa o miolo e os picos têm espaço para não cortar.
+      const base = size * 0.17
+      const maxRadius = size * 0.47
+      if (currentMode !== shownMode) {
+        shownMode = currentMode
+        modeSince = now
+      }
 
       // Lê a voz: volume geral e espectro (só gravando).
       const analyser = currentMode === 'recording' ? analyserRef.current : null
@@ -108,7 +116,7 @@ export function VoiceOrb({
           (0.055 * Math.sin(n.x * 3.1 + t * 0.7 + n.phase * 0.2) +
             0.04 * Math.sin(n.y * 4.3 - t * 0.5) +
             0.035 * Math.sin(n.z * 5.2 + t * 0.9 + n.phase))
-        const radius = base * (1 + wobble + swell + level * 0.12 + n.spike * 0.75)
+        const radius = Math.min(maxRadius, base * (1 + wobble + swell + level * 0.12 + n.spike * 0.9))
         const x = n.x * radius
         const y = n.y * radius
         const z = n.z * radius
@@ -155,6 +163,8 @@ export function VoiceOrb({
         ctx!.fill()
       })
 
+      drawIcon(ctx!, currentMode, cx, cy, base, projected, `${r},${g},${b}`, (now - modeSince) / 1000, t, reduced)
+
       frame = requestAnimationFrame(draw)
     }
     frame = requestAnimationFrame(draw)
@@ -166,4 +176,109 @@ export function VoiceOrb({
   }, [analyserRef])
 
   return <canvas ref={canvasRef} aria-hidden className={className} />
+}
+
+type Point = { x: number; y: number }
+
+/** Contorno do ícone em coordenadas de -1 a 1 (y para baixo): cada traço vira uma corrente de pontos. */
+function iconStrokes(mode: OrbMode): Point[][] {
+  if (mode === 'recording') {
+    const sq: Point[] = [
+      { x: -0.42, y: -0.42 }, { x: 0, y: -0.42 }, { x: 0.42, y: -0.42 }, { x: 0.42, y: 0 },
+      { x: 0.42, y: 0.42 }, { x: 0, y: 0.42 }, { x: -0.42, y: 0.42 }, { x: -0.42, y: 0 }, { x: -0.42, y: -0.42 },
+    ]
+    return [sq]
+  }
+  if (mode === 'captured') {
+    return [[{ x: -0.6, y: 0.02 }, { x: -0.32, y: 0.3 }, { x: -0.1, y: 0.52 }, { x: 0.25, y: 0.12 }, { x: 0.62, y: -0.42 }]]
+  }
+  if (mode === 'busy') return []
+  // Microfone: cápsula, alça e haste.
+  const capsule: Point[] = []
+  for (let i = 0; i <= 6; i++) {
+    const a = Math.PI + (Math.PI * i) / 6
+    capsule.push({ x: Math.cos(a) * 0.26, y: -0.36 + Math.sin(a) * 0.26 })
+  }
+  capsule.push({ x: 0.26, y: 0.06 })
+  for (let i = 0; i <= 6; i++) {
+    const a = (Math.PI * i) / 6
+    capsule.push({ x: Math.cos(a) * 0.26, y: 0.06 + Math.sin(a) * 0.26 })
+  }
+  capsule.push({ x: -0.26, y: -0.36 })
+  const handle: Point[] = []
+  for (let i = 0; i <= 8; i++) {
+    const a = (Math.PI * i) / 8
+    handle.push({ x: Math.cos(a) * 0.5, y: 0.0 + Math.sin(a) * 0.5 })
+  }
+  return [capsule, handle, [{ x: 0, y: 0.5 }, { x: 0, y: 0.78 }]]
+}
+
+/**
+ * O ícone faz parte da rede: traço fino com nós nos vértices, preso aos pontos da frente
+ * da esfera por fios fracos. No "captado" o check se desenha aos poucos.
+ */
+function drawIcon(
+  ctx: CanvasRenderingContext2D,
+  mode: OrbMode,
+  cx: number,
+  cy: number,
+  base: number,
+  projected: { x: number; y: number; z: number }[],
+  rgb: string,
+  since: number,
+  t: number,
+  reduced: boolean,
+) {
+  const strokes = iconStrokes(mode)
+  if (strokes.length === 0) return
+  const scale = base * 0.5 * (mode === 'recording' ? 0.85 : 1)
+  const bob = reduced ? 0 : Math.sin(t * 1.4) * base * 0.02
+  const appear = Math.min(1, since / 0.35)
+  // No check, a linha cresce do primeiro ao último ponto.
+  const drawn = mode === 'captured' ? Math.min(1, Math.max(0, (since - 0.08) / 0.45)) : 1
+  const front = projected.filter((p) => p.z > 0.35)
+
+  ctx.save()
+  ctx.globalAlpha = appear
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.shadowColor = `rgba(${rgb},0.8)`
+  ctx.shadowBlur = 8
+  for (const stroke of strokes) {
+    const pts = stroke.map((p) => ({ x: cx + p.x * scale, y: cy + p.y * scale + bob }))
+    const total = (pts.length - 1) * drawn
+    ctx.strokeStyle = `rgba(${rgb},0.95)`
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    ctx.moveTo(pts[0].x, pts[0].y)
+    for (let i = 1; i < pts.length; i++) {
+      if (i <= total) ctx.lineTo(pts[i].x, pts[i].y)
+      else {
+        const f = total - (i - 1)
+        if (f > 0) ctx.lineTo(pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f, pts[i - 1].y + (pts[i].y - pts[i - 1].y) * f)
+        break
+      }
+    }
+    ctx.stroke()
+    ctx.shadowBlur = 0
+    pts.forEach((p, i) => {
+      if (i > total + 0.01) return
+      // Alguns vértices se ligam aos pontos mais próximos da frente da esfera.
+      if (i % 3 === 0 && front.length > 0) {
+        const near = front.reduce((best, q) => ((q.x - p.x) ** 2 + (q.y - p.y) ** 2 < (best.x - p.x) ** 2 + (best.y - p.y) ** 2 ? q : best))
+        ctx.strokeStyle = `rgba(${rgb},0.22)`
+        ctx.lineWidth = 0.7
+        ctx.beginPath()
+        ctx.moveTo(p.x, p.y)
+        ctx.lineTo(near.x, near.y)
+        ctx.stroke()
+      }
+      ctx.fillStyle = `rgba(${rgb},1)`
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, 1.9, 0, Math.PI * 2)
+      ctx.fill()
+    })
+    ctx.shadowBlur = 8
+  }
+  ctx.restore()
 }
