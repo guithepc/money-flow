@@ -5,7 +5,7 @@ import type { LegalDocumentKind } from './legalContent'
  * Precisa bater com `LegalTerms.CURRENT_VERSION` no backend: subir a versão pede novo aceite
  * de todo mundo no próximo login.
  */
-export const TERMS_VERSION = '1.1'
+export const TERMS_VERSION = '1.2'
 
 /** Data da versão acima (yyyy-mm-dd). */
 export const LEGAL_UPDATED_AT = '2026-12-06'

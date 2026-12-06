@@ -4,7 +4,7 @@ package com.pctheone.money_flow.utils;
 //---- Must match TERMS_VERSION in frontend/src/lib/legal.ts. Bumping it asks every owner to accept again on the next login.
 public final class LegalTerms {
 
-    public static final String CURRENT_VERSION = "1.1";
+    public static final String CURRENT_VERSION = "1.2";
 
     private LegalTerms() {
     }
