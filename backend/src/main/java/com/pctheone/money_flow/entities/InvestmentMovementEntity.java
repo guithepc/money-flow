@@ -31,7 +31,7 @@ public class InvestmentMovementEntity {
     @Column(nullable = false)
     private MovementKindEnum kind;
 
-    //---- Day of executedAt in Brazil; kept for ordering and the CDI-era rows.
+    //---- Day of executedAt in Brazil.
     @Column(name = "movement_date", nullable = false)
     private LocalDate movementDate;
 
