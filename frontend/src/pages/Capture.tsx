@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { LayoutGrid, Loader2, Mic, Pencil, SendHorizontal, Square, Undo2 } from 'lucide-react'
 import { EditTransactionDialog } from '@/components/EditTransactionDialog'
+import { VoiceOrb, type OrbMode } from '@/components/VoiceOrb'
 import { LogoMark } from '@/components/Logo'
 import { ApiError, agentApi, captureApi, categoriesApi, transactionsApi } from '@/lib/api'
 import { describeAgentTransaction, nextHistory, summarizeAgentResponse } from '@/lib/agent'
@@ -185,12 +186,16 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
   const recorderRef = useRef<MediaRecorder | null>(null)
   const timerRef = useRef<number | null>(null)
   const capturedTimerRef = useRef<number | null>(null)
+  /** Lê o volume da voz para a esfera reagir enquanto grava. */
+  const audioCtxRef = useRef<AudioContext | null>(null)
+  const analyserRef = useRef<AnalyserNode | null>(null)
 
   useEffect(
     () => () => {
       if (timerRef.current) window.clearInterval(timerRef.current)
       if (capturedTimerRef.current) window.clearTimeout(capturedTimerRef.current)
       recorderRef.current?.stream.getTracks().forEach((track) => track.stop())
+      void audioCtxRef.current?.close().catch(() => undefined)
     },
     [],
   )
@@ -270,12 +275,39 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     }
   }
 
+  /** O AudioContext nasce no toque (antes de qualquer await): o Safari do iPhone exige um gesto. */
+  function audioContext(): AudioContext | null {
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctor) return null
+    try {
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') audioCtxRef.current = new Ctor()
+      void audioCtxRef.current.resume().catch(() => undefined)
+      return audioCtxRef.current
+    } catch {
+      return null
+    }
+  }
+
+  function listenTo(stream: MediaStream, ctx: AudioContext | null) {
+    if (!ctx) return
+    try {
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 256
+      analyser.smoothingTimeConstant = 0.6
+      ctx.createMediaStreamSource(stream).connect(analyser)
+      analyserRef.current = analyser
+    } catch {
+      analyserRef.current = null
+    }
+  }
+
   async function startRecording() {
     setError(null)
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setError(failure(ui.noRecorder, ui.httpsOnly))
       return
     }
+    const ctx = audioContext()
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -291,6 +323,8 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     }
     recorder.onstop = () => {
       stream.getTracks().forEach((track) => track.stop())
+      analyserRef.current?.disconnect()
+      analyserRef.current = null
       if (timerRef.current) window.clearInterval(timerRef.current)
       const audio = new Blob(chunks, { type: recorder.mimeType || mimeType || 'audio/webm' })
       if (agentMode) setPhase('idle')
@@ -303,6 +337,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
       else void submit(() => captureApi.voice(audio))
     }
     recorderRef.current = recorder
+    listenTo(stream, ctx)
     recorder.start()
     if (capturedTimerRef.current) window.clearTimeout(capturedTimerRef.current)
     setCaptured(null)
@@ -373,6 +408,9 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     }
   }
 
+  const orbMode: OrbMode =
+    phase === 'recording' ? 'recording' : phase === 'sending' ? 'busy' : captured ? 'captured' : 'idle'
+
   const message = error ?? (!agentMode && result ? describeCapture(result.response, lang) : null)
   const registered = result?.response.status === 'REGISTERED' ? result.response.transaction : null
 
@@ -417,27 +455,29 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
           onClick={toggleRecording}
           disabled={phase === 'sending' || busy}
           aria-label={phase === 'recording' ? ui.stop : ui.record}
-          className={cn(
-            'relative flex size-36 items-center justify-center rounded-full transition-transform duration-150 active:scale-95 disabled:opacity-60',
-            phase === 'recording'
-              ? 'bg-negative text-background'
-              : captured
-                ? 'bg-data text-background'
-                : 'bg-brand text-background',
-          )}
+          className="group relative flex size-56 items-center justify-center rounded-full outline-none transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-brand/60 active:scale-95 disabled:opacity-60"
         >
-          {phase === 'recording' && (
-            <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-negative/40" />
-          )}
-          {phase === 'sending' ? (
-            <Loader2 className="size-12 animate-spin" strokeWidth={1.8} />
-          ) : captured && phase === 'idle' ? (
-            <CapturedCheck key={captured.key} />
-          ) : phase === 'recording' ? (
-            <Square className="size-11" strokeWidth={1.8} fill="currentColor" />
-          ) : (
-            <Mic className="size-14" strokeWidth={1.8} />
-          )}
+          <VoiceOrb mode={orbMode} analyserRef={analyserRef} className="absolute inset-0 size-full" />
+          <span
+            className={cn(
+              'relative flex size-14 items-center justify-center rounded-full border backdrop-blur-sm transition-colors',
+              phase === 'recording'
+                ? 'border-negative/50 bg-negative/15 text-negative'
+                : captured && phase === 'idle'
+                  ? 'border-data/50 bg-data/15 text-data'
+                  : 'border-brand/40 bg-background/60 text-brand group-hover:bg-brand/15',
+            )}
+          >
+            {phase === 'sending' ? (
+              <Loader2 className="size-6 animate-spin" strokeWidth={1.8} />
+            ) : captured && phase === 'idle' ? (
+              <CapturedCheck key={captured.key} />
+            ) : phase === 'recording' ? (
+              <Square className="size-5" strokeWidth={1.8} fill="currentColor" />
+            ) : (
+              <Mic className="size-6" strokeWidth={1.8} />
+            )}
+          </span>
         </button>
 
         <div className="flex flex-col items-center gap-2" aria-live="polite">
@@ -619,7 +659,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
 function CapturedCheck() {
   return (
     <span aria-hidden className="flex animate-[checkPop_380ms_ease-out_both] items-center justify-center">
-      <svg viewBox="0 0 24 24" className="size-16" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
+      <svg viewBox="0 0 24 24" className="size-8" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
         <path d="M5 12.5l4.5 4.5L19 7.5" strokeDasharray={30} className="animate-[checkDraw_420ms_ease-out_120ms_both]" />
       </svg>
     </span>
