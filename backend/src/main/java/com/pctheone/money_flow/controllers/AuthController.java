@@ -1,13 +1,18 @@
 package com.pctheone.money_flow.controllers;
 
 import com.pctheone.money_flow.dto.LoginRequestDTO;
+import com.pctheone.money_flow.dto.PasswordResetConfirmDTO;
+import com.pctheone.money_flow.dto.PasswordResetRequestDTO;
 import com.pctheone.money_flow.dto.LoginResponseDTO;
 import com.pctheone.money_flow.dto.RefreshRotationDTO;
 import com.pctheone.money_flow.dto.RegisterRequestDTO;
 import com.pctheone.money_flow.exceptions.InvalidCredentialsException;
+import com.pctheone.money_flow.exceptions.PasswordResetException;
+import com.pctheone.money_flow.exceptions.PasswordResetRateLimitedException;
 import com.pctheone.money_flow.exceptions.WeakPasswordException;
 import com.pctheone.money_flow.services.AuthService;
 import com.pctheone.money_flow.services.OwnerService;
+import com.pctheone.money_flow.services.PasswordResetService;
 import com.pctheone.money_flow.services.RefreshTokenService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -49,6 +54,9 @@ public class AuthController {
 
     @Autowired
     RefreshTokenService refreshTokenService;
+
+    @Autowired
+    PasswordResetService passwordResetService;
 
     //---- false only for local http dev; browsers drop Secure cookies set over plain http (except on localhost).
     @Value("${app.auth.cookie-secure:true}")
@@ -156,6 +164,35 @@ public class AuthController {
         } catch (IllegalArgumentException e) {
             return false;
         }
+    }
+
+    //---- Always 202 with an empty body (no user enumeration); 429 when rate limited.
+    @PostMapping("/password-reset/request")
+    public ResponseEntity<Void> requestPasswordReset (@RequestBody PasswordResetRequestDTO request){
+        log.info("Password reset requested.");
+        if (request.getEmail() == null || request.getEmail().isBlank())
+            return ResponseEntity.badRequest().build();
+        passwordResetService.requestReset(request.getEmail());
+        return ResponseEntity.accepted().build();
+    }
+
+    @PostMapping("/password-reset/confirm")
+    public ResponseEntity<Void> confirmPasswordReset (@RequestBody PasswordResetConfirmDTO request){
+        log.info("Password reset confirmation received.");
+        passwordResetService.confirmReset(request.getToken(), request.getNewPassword());
+        return ResponseEntity.noContent().build();
+    }
+
+    @ExceptionHandler(PasswordResetException.class)
+    public ResponseEntity<Map<String, String>> passwordResetRejected (PasswordResetException e){
+        log.info("Password reset rejected: {}", e.getReason());
+        return ResponseEntity.badRequest().body(Map.of("error", e.getReason().name()));
+    }
+
+    @ExceptionHandler(PasswordResetRateLimitedException.class)
+    public ResponseEntity<Void> passwordResetRateLimited (PasswordResetRateLimitedException e){
+        log.info("Password reset rate limited.");
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build();
     }
 
     @ExceptionHandler(WeakPasswordException.class)

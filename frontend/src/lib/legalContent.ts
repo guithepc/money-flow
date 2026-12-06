@@ -225,6 +225,7 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
         blocks: [
           [
             'OpenAI (Estados Unidos): recebe o áudio das mensagens de voz para transcrição e o texto transcrito para interpretação. Para interpretar uma transação, enviamos junto os nomes e tipos das suas categorias e o ID, nome e saldo das suas contas. Vale a política de dados da API da OpenAI; pela versão vigente na data deste documento, esses dados não são usados para treinar modelos e podem ficar retidos pela OpenAI por até 30 dias para monitoramento de abuso.',
+            'Mailroomly (envio de email): recebe o seu email e o seu nome para entregar os emails de redefinição de senha que você pedir e o aviso de senha alterada. Não enviamos newsletters nem propaganda.',
             'Provedor de hospedagem (servidor VPS): é onde rodam a aplicação e o banco de dados com todos os dados acima. O banco de dados não fica exposto à internet.',
           ],
           'A OpenAI pode tratar dados fora do Brasil e da União Europeia. Essa transferência acontece porque são necessárias para prestar o serviço que você pediu.',
@@ -324,6 +325,7 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
         blocks: [
           [
             'OpenAI (United States): receives the audio of voice messages for transcription and the transcribed text for interpretation. To interpret a transaction, we also send the names and types of your categories and the ID, name and balance of your accounts. OpenAI’s API data policy applies; under the version in force on the date of this document, this data is not used to train models and may be retained by OpenAI for up to 30 days for abuse monitoring.',
+            'Mailroomly (email delivery): receives your email address and name to deliver the password reset emails you ask for and the password changed notice. We do not send newsletters or advertising.',
             'Hosting provider (VPS server): runs the application and the database holding all the data above. The database is not exposed to the internet.',
           ],
           'OpenAI may process data outside Brazil and the European Union. This transfer happens because they are necessary to provide the service you asked for.',

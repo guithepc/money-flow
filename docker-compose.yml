@@ -15,6 +15,9 @@ services:
       # Owners que enxergam a aba Admin (volumetria). Default: owner 1 (Guilherme).
       APP_ADMIN_OWNER_IDS: ${APP_ADMIN_OWNER_IDS:-1}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
+      # Email de redefinição de senha (Mailroomly). Sem a chave, nenhum email sai.
+      MAILROOMLY_API_KEY: ${MAILROOMLY_API_KEY:-}
+      MAILROOMLY_FROM: ${MAILROOMLY_FROM:-}
       SPRING_PROFILES_ACTIVE: prod
     labels:
       traefik.enable: "true"
