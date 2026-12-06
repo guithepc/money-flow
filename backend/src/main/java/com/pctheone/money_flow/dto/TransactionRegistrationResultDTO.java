@@ -16,8 +16,14 @@ public class TransactionRegistrationResultDTO {
     private String categoryDescription;
     //---- Lets the PWA undo the registration (DELETE /api/transactions/{id}). Null where nobody needs it.
     private Integer transactionId;
+    //---- What the owner said it was ("almoço com o time"): the PWA shows it in the summary toast.
+    private String description;
 
     public TransactionRegistrationResultDTO(BigDecimal amount, BigDecimal newBalance, CurrencyEnum currency, String accountDescription, String categoryDescription) {
-        this(amount, newBalance, currency, accountDescription, categoryDescription, null);
+        this(amount, newBalance, currency, accountDescription, categoryDescription, null, null);
+    }
+
+    public TransactionRegistrationResultDTO(BigDecimal amount, BigDecimal newBalance, CurrencyEnum currency, String accountDescription, String categoryDescription, Integer transactionId) {
+        this(amount, newBalance, currency, accountDescription, categoryDescription, transactionId, null);
     }
 }

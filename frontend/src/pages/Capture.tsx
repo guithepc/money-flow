@@ -1,16 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { LayoutGrid, Loader2, Mic, Pencil, SendHorizontal, Square, Undo2, Volume2, VolumeX } from 'lucide-react'
+import { LayoutGrid, Loader2, Mic, Pencil, SendHorizontal, Square, Undo2 } from 'lucide-react'
 import { EditTransactionDialog } from '@/components/EditTransactionDialog'
 import { LogoMark } from '@/components/Logo'
 import { ApiError, agentApi, captureApi, categoriesApi, transactionsApi } from '@/lib/api'
-import {
-  describeAgentTransaction,
-  loadSpeakPreference,
-  nextHistory,
-  saveSpeakPreference,
-  speak,
-  stopSpeaking,
-} from '@/lib/agent'
+import { describeAgentTransaction, nextHistory, summarizeAgentResponse } from '@/lib/agent'
+import { toasts } from '@/lib/toast'
 import {
   describeCapture,
   formatElapsed,
@@ -25,6 +19,10 @@ import { cn } from '@/lib/utils'
 /** Gravações mais longas param sozinhas: uma frase de gasto cabe folgada nisso. */
 const MAX_RECORDING_SECONDS = 30
 
+/** Quanto tempo o check de "áudio captado" fica no botão antes de voltar ao microfone. */
+const CAPTURED_MS = 1400
+
+/** 'sending' só no onboarding: fora dele o envio roda em segundo plano e a tela fica livre. */
 type Phase = 'idle' | 'recording' | 'sending'
 
 /** Resposta do agente: a pergunta feita, o que ele disse e o que registrou (com o que já foi desfeito). */
@@ -88,15 +86,16 @@ const UI = {
     agentEyebrow: 'Money Flow',
     agentTitle: 'Pergunte ou registre',
     agentSubtitle: '“com o que gastei mais este mês?” ou “gastei 25 no mercado”.',
-    thinking: 'Pensando…',
     agentPlaceholder: 'ou escreva: quanto gastei este mês?',
     agentTypeLabel: 'Escrever para o Money Flow',
     you: (text: string) => `Você: “${text}”`,
     answerFailed: 'Não consegui responder agora.',
     notUnderstoodAgent: 'Não captei nada. Fale de novo, mais perto do microfone.',
     interrupted: 'Registrei, mas não consegui terminar a resposta. Confira abaixo.',
-    speakOn: 'Ler respostas em voz alta',
-    speakOff: 'Parar de ler respostas em voz alta',
+    captured: 'Captado! Pode seguir, eu aviso quando terminar.',
+    sent: 'Enviado! Eu aviso quando terminar.',
+    processing: (n: number) => (n === 1 ? 'Processando em segundo plano…' : `Processando ${n} em segundo plano…`),
+    retry: 'Tentar de novo',
   },
   en: {
     dashboard: 'Dashboard',
@@ -136,15 +135,16 @@ const UI = {
     agentEyebrow: 'Money Flow',
     agentTitle: 'Ask or register',
     agentSubtitle: '“what did I spend the most on this month?” or “spent 25 at the supermarket”.',
-    thinking: 'Thinking…',
     agentPlaceholder: 'or type: how much did I spend this month?',
     agentTypeLabel: 'Type to Money Flow',
     you: (text: string) => `You: “${text}”`,
     answerFailed: "Couldn't answer right now.",
     notUnderstoodAgent: "I didn't catch anything. Say it again, closer to the microphone.",
     interrupted: "I registered it but couldn't finish the answer. Check below.",
-    speakOn: 'Read answers aloud',
-    speakOff: 'Stop reading answers aloud',
+    captured: "Got it! Carry on, I'll let you know when it's done.",
+    sent: "Sent! I'll let you know when it's done.",
+    processing: (n: number) => (n === 1 ? 'Processing in the background…' : `Processing ${n} in the background…`),
+    retry: 'Try again',
   },
 } as const
 
@@ -177,49 +177,80 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
   const agentMode = !onboarding
   const [history, setHistory] = useState<AgentTurn[]>([])
   const [agentResult, setAgentResult] = useState<AgentResult | null>(null)
-  const [speakOn, setSpeakOn] = useState(() => loadSpeakPreference())
+  /** Check de "captado" no botão: a chave muda a cada envio para a animação tocar de novo. */
+  const [captured, setCaptured] = useState<{ key: number; typed: boolean } | null>(null)
+  /** Mensagens ainda processando em segundo plano. */
+  const [pending, setPending] = useState(0)
 
   const recorderRef = useRef<MediaRecorder | null>(null)
   const timerRef = useRef<number | null>(null)
+  const capturedTimerRef = useRef<number | null>(null)
 
   useEffect(
     () => () => {
       if (timerRef.current) window.clearInterval(timerRef.current)
+      if (capturedTimerRef.current) window.clearTimeout(capturedTimerRef.current)
       recorderRef.current?.stream.getTracks().forEach((track) => track.stop())
-      stopSpeaking()
     },
     [],
   )
-
-  function toggleSpeak() {
-    const next = !speakOn
-    setSpeakOn(next)
-    saveSpeakPreference(next)
-    if (!next) stopSpeaking()
-  }
 
   function askContext() {
     return { history, today: todayIso(), language: lang }
   }
 
+  function showCaptured(typed: boolean) {
+    if (capturedTimerRef.current) window.clearTimeout(capturedTimerRef.current)
+    setCaptured({ key: Date.now(), typed })
+    capturedTimerRef.current = window.setTimeout(() => setCaptured(null), CAPTURED_MS)
+  }
+
+  async function undoFromToast(id: number) {
+    try {
+      await transactionsApi.remove(id)
+      setAgentResult((current) => (current ? { ...current, undoneIds: [...current.undoneIds, id] } : current))
+      toasts.show({ tone: 'success', title: ui.undone })
+    } catch {
+      toasts.show({ tone: 'error', title: ui.undoFailed, lines: [ui.undoFailedHelp] })
+    }
+  }
+
+  /**
+   * Libera a pessoa na hora: mostra o check, processa em segundo plano e avisa no fim
+   * com o resumo (ou o erro, com "Tentar de novo").
+   */
   async function submitAgent(call: () => Promise<AgentResponse>, typed?: string) {
-    setPhase('sending')
     setError(null)
+    showCaptured(Boolean(typed))
+    if (typed) setText('')
+    setPending((n) => n + 1)
     try {
       const response = await call()
       const question = typed ?? response.transcription ?? ''
       setAgentResult({ question, response, undoneIds: [] })
       if (response.status === 'ANSWERED' || response.status === 'INTERRUPTED') {
         setHistory((current) => nextHistory(current, question, response.answer))
-        if (typed) setText('')
-        if (speakOn && response.answer) speak(response.answer, lang)
       }
+      const summary = summarizeAgentResponse(response, lang)
+      const only = response.transactions.length === 1 ? response.transactions[0] : null
+      toasts.show({
+        ...summary,
+        action: only ? { label: ui.undo, run: () => undoFromToast(only.id) } : undefined,
+      })
     } catch (e) {
-      setAgentResult(null)
-      if (e instanceof ApiError && e.status === 429) setError(describeCapture(LIMIT_REACHED, lang))
-      else setError(failure(ui.answerFailed, ui.checkInternet))
+      if (e instanceof ApiError && e.status === 429) {
+        const limit = describeCapture(LIMIT_REACHED, lang)
+        toasts.show({ tone: 'warning', title: limit.title, lines: limit.detail ? [limit.detail] : [] })
+      } else {
+        toasts.show({
+          tone: 'error',
+          title: ui.answerFailed,
+          lines: [typed ? ui.you(typed) : ui.checkInternet],
+          action: { label: ui.retry, run: () => void submitAgent(call, typed) },
+        })
+      }
     } finally {
-      setPhase('idle')
+      setPending((n) => n - 1)
     }
   }
 
@@ -262,6 +293,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
       stream.getTracks().forEach((track) => track.stop())
       if (timerRef.current) window.clearInterval(timerRef.current)
       const audio = new Blob(chunks, { type: recorder.mimeType || mimeType || 'audio/webm' })
+      if (agentMode) setPhase('idle')
       if (audio.size === 0) {
         setPhase('idle')
         setError(failure(ui.nothingHeard, ui.nothingHeardHelp))
@@ -272,7 +304,8 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     }
     recorderRef.current = recorder
     recorder.start()
-    stopSpeaking()
+    if (capturedTimerRef.current) window.clearTimeout(capturedTimerRef.current)
+    setCaptured(null)
     setResult(null)
     setElapsed(0)
     setPhase('recording')
@@ -359,26 +392,14 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
             {ui.skip}
           </button>
         ) : (
-          <span className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleSpeak}
-              aria-label={speakOn ? ui.speakOff : ui.speakOn}
-              aria-pressed={speakOn}
-              title={speakOn ? ui.speakOff : ui.speakOn}
-              className="flex items-center border border-edge px-2.5 py-2 text-fg-muted transition-colors hover:text-fg"
-            >
-              {speakOn ? <Volume2 className="size-4" strokeWidth={1.8} /> : <VolumeX className="size-4" strokeWidth={1.8} />}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenDashboard}
-              className="flex items-center gap-2 border border-edge px-3 py-2 text-xs text-fg-muted transition-colors hover:text-fg md:hidden"
-            >
-              <LayoutGrid className="size-4" strokeWidth={1.8} />
-              {ui.dashboard}
-            </button>
-          </span>
+          <button
+            type="button"
+            onClick={onOpenDashboard}
+            className="flex items-center gap-2 border border-edge px-3 py-2 text-xs text-fg-muted transition-colors hover:text-fg md:hidden"
+          >
+            <LayoutGrid className="size-4" strokeWidth={1.8} />
+            {ui.dashboard}
+          </button>
         )}
       </header>
 
@@ -398,7 +419,11 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
           aria-label={phase === 'recording' ? ui.stop : ui.record}
           className={cn(
             'relative flex size-36 items-center justify-center rounded-full transition-transform duration-150 active:scale-95 disabled:opacity-60',
-            phase === 'recording' ? 'bg-negative text-background' : 'bg-brand text-background',
+            phase === 'recording'
+              ? 'bg-negative text-background'
+              : captured
+                ? 'bg-data text-background'
+                : 'bg-brand text-background',
           )}
         >
           {phase === 'recording' && (
@@ -406,6 +431,8 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
           )}
           {phase === 'sending' ? (
             <Loader2 className="size-12 animate-spin" strokeWidth={1.8} />
+          ) : captured && phase === 'idle' ? (
+            <CapturedCheck key={captured.key} />
           ) : phase === 'recording' ? (
             <Square className="size-11" strokeWidth={1.8} fill="currentColor" />
           ) : (
@@ -413,13 +440,23 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
           )}
         </button>
 
-        <p className="font-mono text-xs text-fg-subtle" aria-live="polite">
-          {phase === 'recording'
-            ? ui.recording(formatElapsed(elapsed))
-            : phase === 'sending'
-              ? agentMode ? ui.thinking : ui.sending
-              : ui.tapToSpeak}
-        </p>
+        <div className="flex flex-col items-center gap-2" aria-live="polite">
+          <p className={cn('font-mono text-xs', captured && phase === 'idle' ? 'text-data' : 'text-fg-subtle')}>
+            {phase === 'recording'
+              ? ui.recording(formatElapsed(elapsed))
+              : phase === 'sending'
+                ? ui.sending
+                : captured
+                  ? captured.typed ? ui.sent : ui.captured
+                  : ui.tapToSpeak}
+          </p>
+          {pending > 0 && (
+            <p className="flex items-center gap-1.5 font-mono text-[11px] text-fg-subtle">
+              <Loader2 className="size-3 animate-spin" strokeWidth={2} />
+              {ui.processing(pending)}
+            </p>
+          )}
+        </div>
 
         {agentMode && agentResult && !error && (
           <div role="status" className="flex w-full max-w-sm flex-col gap-3 text-left">
@@ -575,5 +612,16 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
         />
       )}
     </main>
+  )
+}
+
+/** Check animado de "áudio captado": o círculo pulsa e o traço se desenha. */
+function CapturedCheck() {
+  return (
+    <span aria-hidden className="flex animate-[checkPop_380ms_ease-out_both] items-center justify-center">
+      <svg viewBox="0 0 24 24" className="size-16" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5 12.5l4.5 4.5L19 7.5" strokeDasharray={30} className="animate-[checkDraw_420ms_ease-out_120ms_both]" />
+      </svg>
+    </span>
   )
 }

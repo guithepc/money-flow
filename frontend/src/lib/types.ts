@@ -159,6 +159,8 @@ export interface CapturedTransaction {
   account: string
   category: string
   newBalance: number
+  /** O que a pessoa disse que foi ("almoço com o time"); pode vir vazio. */
+  description?: string | null
 }
 
 export interface CaptureResponse {
@@ -184,7 +186,7 @@ export interface AgentResponse {
   status: AgentStatus
   /** O que o Whisper ouviu (só no áudio). */
   transcription: string | null
-  /** Resposta curta, pronta para ler em voz alta. */
+  /** Resposta curta, mostrada na tela e no aviso. */
   answer: string | null
   /** O que esta mensagem registrou, cada uma com id para Desfazer. */
   transactions: CapturedTransaction[]

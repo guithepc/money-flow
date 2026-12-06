@@ -119,7 +119,7 @@ public class CaptureController {
                 TransactionRegistrationResultDTO result = registered.result();
                 yield new CaptureResponseDTO("REGISTERED", transcription, new CaptureResponseDTO.Transaction(result.getTransactionId(),
                         registered.operationType(), result.getAmount(), result.getCurrency(), result.getAccountDescription(),
-                        result.getCategoryDescription(), result.getNewBalance()), null, remainingToday);
+                        result.getCategoryDescription(), result.getNewBalance(), result.getDescription()), null, remainingToday);
             }
             case CategoryNotFound notFound -> new CaptureResponseDTO("CATEGORY_NOT_FOUND", transcription, null,
                     new CaptureResponseDTO.Category(notFound.suggestedName(), notFound.type()), remainingToday);

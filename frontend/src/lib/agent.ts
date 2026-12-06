@@ -1,6 +1,7 @@
-import type { AgentTurn, CapturedTransaction } from './types'
+import type { AgentResponse, AgentTurn, CapturedTransaction } from './types'
 import type { Lang } from './i18n'
-import { describeCapture, type CaptureMessage } from './capture'
+import { describeCapture, type CaptureMessage, type CaptureTone } from './capture'
+import { formatCurrency } from './utils'
 
 /** Quantas falas recentes vão junto com cada pergunta ("e no mês passado?" precisa da anterior). */
 export const MAX_HISTORY = 6
@@ -12,55 +13,81 @@ export function nextHistory(history: AgentTurn[], question: string, answer: stri
   return turns.slice(-max)
 }
 
-export function speechLang(lang: Lang): string {
-  return lang === 'en' ? 'en-US' : 'pt-BR'
-}
-
-const SPEAK_KEY = 'mf.speakAnswers'
-
-/** Ler a resposta em voz alta vem ligado; a escolha fica no aparelho. */
-export function loadSpeakPreference(storage: Pick<Storage, 'getItem'> = localStorage): boolean {
-  try {
-    return storage.getItem(SPEAK_KEY) !== 'off'
-  } catch {
-    return true
-  }
-}
-
-export function saveSpeakPreference(on: boolean, storage: Pick<Storage, 'setItem'> = localStorage): void {
-  try {
-    storage.setItem(SPEAK_KEY, on ? 'on' : 'off')
-  } catch {
-    // modo privado do Safari: fica só nesta sessão
-  }
-}
-
-type Synth = Pick<SpeechSynthesis, 'speak' | 'cancel' | 'getVoices'>
-
-/** Fala a resposta com a voz do próprio aparelho (sem custo de API). Sem suporte, não faz nada. */
-export function speak(
-  text: string,
-  lang: Lang,
-  synth: Synth | undefined = typeof window !== 'undefined' ? window.speechSynthesis : undefined,
-): boolean {
-  if (!synth || !text.trim() || typeof SpeechSynthesisUtterance === 'undefined') return false
-  synth.cancel()
-  const utterance = new SpeechSynthesisUtterance(text)
-  utterance.lang = speechLang(lang)
-  const voice = synth.getVoices().find((v) => v.lang.replace('_', '-').startsWith(utterance.lang))
-  if (voice) utterance.voice = voice
-  synth.speak(utterance)
-  return true
-}
-
-export function stopSpeaking(synth: Synth | undefined = typeof window !== 'undefined' ? window.speechSynthesis : undefined): void {
-  synth?.cancel()
-}
-
 /** Cartão de uma transação registrada pelo agente: o mesmo texto da captura. */
 export function describeAgentTransaction(transaction: CapturedTransaction, lang: Lang): CaptureMessage {
   return describeCapture(
     { status: 'REGISTERED', transcription: null, transaction, category: null, remainingToday: null },
     lang,
   )
+}
+
+const TEXTS = {
+  pt: {
+    kind: { EXPENSE: 'Gasto', INCOME: 'Entrada' },
+    in: 'em',
+    many: (n: number) => `${n} lançamentos registrados`,
+    answered: 'Money Flow respondeu',
+    interrupted: 'Registrei, mas não terminei a resposta',
+    notUnderstood: 'Não entendi o áudio',
+    notUnderstoodDetail: 'Fale de novo, mais perto do microfone.',
+    limit: 'Limite de hoje atingido',
+    limitDetail: 'Amanhã libera de novo.',
+  },
+  en: {
+    kind: { EXPENSE: 'Expense', INCOME: 'Income' },
+    in: 'in',
+    many: (n: number) => `${n} transactions registered`,
+    answered: 'Money Flow answered',
+    interrupted: "Registered, but couldn't finish the answer",
+    notUnderstood: "Didn't understand the audio",
+    notUnderstoodDetail: 'Say it again, closer to the microphone.',
+    limit: "Today's limit reached",
+    limitDetail: 'It resets tomorrow.',
+  },
+} as const
+
+/** "Gasto de € 25,00 em Supermercado" */
+export function transactionHeadline(tx: CapturedTransaction, lang: Lang): string {
+  const t = TEXTS[lang]
+  const of = lang === 'en' ? 'of' : 'de'
+  return `${t.kind[tx.operationType === 'INCOME' ? 'INCOME' : 'EXPENSE']} ${of} ${formatCurrency(tx.amount, tx.currency)} ${t.in} ${tx.category}`
+}
+
+/** "almoço com o time · Nubank" */
+export function transactionDetail(tx: CapturedTransaction): string {
+  const description = tx.description?.trim()
+  return description ? `${description} · ${tx.account}` : tx.account
+}
+
+export interface AgentSummary {
+  tone: CaptureTone
+  title: string
+  lines: string[]
+}
+
+/** Resumo do que o agente fez, para o aviso que aparece quando o processamento em segundo plano termina. */
+export function summarizeAgentResponse(response: AgentResponse, lang: Lang): AgentSummary {
+  const t = TEXTS[lang]
+  const txs = response.transactions
+  const txLines =
+    txs.length === 1
+      ? [transactionDetail(txs[0])]
+      : txs.map((tx) => `${transactionHeadline(tx, lang)} · ${transactionDetail(tx)}`)
+  switch (response.status) {
+    case 'ANSWERED':
+      if (txs.length === 1) return { tone: 'success', title: transactionHeadline(txs[0], lang), lines: txLines }
+      if (txs.length > 1) return { tone: 'success', title: t.many(txs.length), lines: txLines }
+      return { tone: 'success', title: response.answer?.trim() || t.answered, lines: [] }
+    case 'INTERRUPTED':
+      return {
+        tone: 'warning',
+        title: t.interrupted,
+        lines: txs.length === 1 ? [`${transactionHeadline(txs[0], lang)} · ${txLines[0]}`] : txLines,
+      }
+    case 'LIMIT_REACHED':
+      return { tone: 'warning', title: t.limit, lines: [t.limitDetail] }
+    case 'NOT_UNDERSTOOD':
+    default:
+      return { tone: 'error', title: t.notUnderstood, lines: [t.notUnderstoodDetail] }
+  }
 }

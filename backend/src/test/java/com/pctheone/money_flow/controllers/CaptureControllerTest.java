@@ -77,6 +77,7 @@ public class CaptureControllerTest {
                 .andExpect(jsonPath("$.transaction.account").value("Inter"))
                 .andExpect(jsonPath("$.transaction.category").value("Mercado"))
                 .andExpect(jsonPath("$.transaction.newBalance").value(975))
+                .andExpect(jsonPath("$.transaction.description").value("supermercado"))
                 .andExpect(jsonPath("$.remainingToday").value(99));
         //---- The first registration during onboarding finishes it.
         Mockito.verify(onboardingService).transactionRegistered(OWNER_ID);
@@ -174,6 +175,6 @@ public class CaptureControllerTest {
 
     private static TransactionCaptureService.Registered registered() {
         return new TransactionCaptureService.Registered(OperationTypeEnum.EXPENSE,
-                new TransactionRegistrationResultDTO(new BigDecimal("25"), new BigDecimal("975"), CurrencyEnum.BRL, "Inter", "Mercado", 55));
+                new TransactionRegistrationResultDTO(new BigDecimal("25"), new BigDecimal("975"), CurrencyEnum.BRL, "Inter", "Mercado", 55, "supermercado"));
     }
 }
