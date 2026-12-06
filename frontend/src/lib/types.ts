@@ -85,6 +85,18 @@ export interface TransactionUpdate {
   amount: number
 }
 
+/** TransactionCreateRequestDTO — corpo do `POST /api/transactions` (lançamento manual, sem IA). */
+export interface TransactionCreate {
+  operationType: CategoryType
+  accountId: number
+  categoryId: number
+  amount: number
+  /** yyyy-mm-dd; o backend recusa datas futuras. */
+  date: string
+  /** Vazio = o backend usa o nome da categoria. */
+  description: string
+}
+
 /** OwnerProfileDTO { name, email, termsAccepted, admin } */
 export interface OwnerProfile {
   name: string

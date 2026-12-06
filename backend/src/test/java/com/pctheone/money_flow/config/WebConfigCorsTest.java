@@ -27,6 +27,7 @@ class WebConfigCorsTest {
         CorsConfiguration transactions = corsConfigurations().get("/api/transactions/**");
         Assertions.assertNotNull(transactions, "No CORS mapping for /api/transactions/**");
         Assertions.assertNotNull(transactions.checkHttpMethod(HttpMethod.GET), "GET must stay allowed");
+        Assertions.assertNotNull(transactions.checkHttpMethod(HttpMethod.POST), "POST must be allowed so the dashboard's manual entry works");
         Assertions.assertNotNull(transactions.checkHttpMethod(HttpMethod.PUT), "PUT must be allowed so editing works");
         Assertions.assertNotNull(transactions.checkHttpMethod(HttpMethod.DELETE), "DELETE must be allowed so deleting works");
     }

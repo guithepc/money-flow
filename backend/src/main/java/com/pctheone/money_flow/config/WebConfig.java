@@ -14,11 +14,11 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        //---- PUT edits a transaction, DELETE removes it; without them the browser's CORS preflight
-        //---- on the edit dialog is rejected with 403 "Invalid CORS request".
+        //---- POST is the dashboard's manual entry, PUT edits a transaction, DELETE removes it; without them
+        //---- the browser's CORS preflight is rejected with 403 "Invalid CORS request".
         registry.addMapping("/api/transactions/**")
                 .allowedOrigins(allowedOrigins)
-                .allowedMethods("GET", "PUT", "DELETE");
+                .allowedMethods("GET", "POST", "PUT", "DELETE");
         //---- PUT renames an account, DELETE removes it (cascade). GET lists them.
         registry.addMapping("/api/accounts/**")
                 .allowedOrigins(allowedOrigins)

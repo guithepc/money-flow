@@ -22,6 +22,8 @@ public interface TransactionsService {
     //---- Empty when the transaction does not exist.
     Optional<DeletedTransactionDTO> deleteTransaction(Integer id, Integer ownerId);
 
+    TransactionDTO createTransaction(TransactionCreateRequestDTO request, Integer ownerId);
+
     TransactionDTO updateTransaction(Integer id, TransactionUpdateRequestDTO request, Integer ownerId);
 
 }
