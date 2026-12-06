@@ -26,11 +26,20 @@ const CAPTURED_MS = 1400
 /** 'sending' só no onboarding: fora dele o envio roda em segundo plano e a tela fica livre. */
 type Phase = 'idle' | 'recording' | 'sending'
 
-/** Resposta do agente: a pergunta feita, o que ele disse e o que registrou (com o que já foi desfeito). */
-interface AgentResult {
-  question: string
-  response: AgentResponse
+/**
+ * Uma troca do chat: a fala da pessoa (à direita) e a resposta do Money Flow (à esquerda).
+ * Vive só em memória: ao sair da tela, o chat recomeça.
+ */
+interface ChatTurn {
+  id: number
+  /** Texto da pessoa. Áudio: null até a transcrição voltar junto com a resposta. */
+  question: string | null
+  status: 'pending' | 'done' | 'error'
+  response?: AgentResponse
   undoneIds: number[]
+  /** Erro: reenvia a mesma mensagem. */
+  retry?: () => void
+  errorText?: string
 }
 
 interface Result {
@@ -97,6 +106,7 @@ const UI = {
     sent: 'Enviado! Eu aviso quando terminar.',
     processing: (n: number) => (n === 1 ? 'Processando em segundo plano…' : `Processando ${n} em segundo plano…`),
     retry: 'Tentar de novo',
+    transcribing: 'Transcrevendo…',
   },
   en: {
     dashboard: 'Dashboard',
@@ -146,6 +156,7 @@ const UI = {
     sent: "Sent! I'll let you know when it's done.",
     processing: (n: number) => (n === 1 ? 'Processing in the background…' : `Processing ${n} in the background…`),
     retry: 'Try again',
+    transcribing: 'Transcribing…',
   },
 } as const
 
@@ -177,7 +188,10 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
   /** Fora do onboarding a tela conversa com o agente; no onboarding, registra o primeiro gasto direto. */
   const agentMode = !onboarding
   const [history, setHistory] = useState<AgentTurn[]>([])
-  const [agentResult, setAgentResult] = useState<AgentResult | null>(null)
+  const [turns, setTurns] = useState<ChatTurn[]>([])
+  const chatEndRef = useRef<HTMLDivElement | null>(null)
+  /** Fora da tela o chat não aparece: aí o resultado vira um aviso. */
+  const mountedRef = useRef(true)
   /** Check de "captado" no botão: a chave muda a cada envio para a animação tocar de novo. */
   const [captured, setCaptured] = useState<{ key: number; typed: boolean } | null>(null)
   /** Mensagens ainda processando em segundo plano. */
@@ -189,6 +203,17 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
   /** Lê o volume da voz para a esfera reagir enquanto grava. */
   const audioCtxRef = useRef<AudioContext | null>(null)
   const analyserRef = useRef<AnalyserNode | null>(null)
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [turns])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(
     () => () => {
@@ -210,10 +235,18 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     capturedTimerRef.current = window.setTimeout(() => setCaptured(null), CAPTURED_MS)
   }
 
+  function markUndone(id: number) {
+    setTurns((all) => all.map((t) => (t.response?.transactions.some((tx) => tx.id === id) ? { ...t, undoneIds: [...t.undoneIds, id] } : t)))
+  }
+
+  function updateTurn(id: number, patch: Partial<ChatTurn>) {
+    setTurns((all) => all.map((t) => (t.id === id ? { ...t, ...patch } : t)))
+  }
+
   async function undoFromToast(id: number) {
     try {
       await transactionsApi.remove(id)
-      setAgentResult((current) => (current ? { ...current, undoneIds: [...current.undoneIds, id] } : current))
+      markUndone(id)
       toasts.show({ tone: 'success', title: ui.undone })
     } catch {
       toasts.show({ tone: 'error', title: ui.undoFailed, lines: [ui.undoFailedHelp] })
@@ -224,40 +257,47 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
    * Libera a pessoa na hora: mostra o check, processa em segundo plano e avisa no fim
    * com o resumo (ou o erro, com "Tentar de novo").
    */
-  async function submitAgent(call: () => Promise<AgentResponse>, typed?: string) {
+  async function submitAgent(call: () => Promise<AgentResponse>, typed?: string, turnId?: number) {
     setError(null)
-    showCaptured(Boolean(typed))
+    if (turnId === undefined) showCaptured(Boolean(typed))
     if (typed) setText('')
+    const id = turnId ?? Date.now() + Math.random()
+    if (turnId === undefined) setTurns((all) => [...all, { id, question: typed ?? null, status: 'pending', undoneIds: [] }])
+    else updateTurn(id, { status: 'pending', retry: undefined, errorText: undefined })
     setPending((n) => n + 1)
     try {
       const response = await call()
       const question = typed ?? response.transcription ?? ''
-      setAgentResult({ question, response, undoneIds: [] })
+      updateTurn(id, { question: question || null, status: 'done', response })
       if (response.status === 'ANSWERED' || response.status === 'INTERRUPTED') {
         setHistory((current) => nextHistory(current, question, response.answer))
       }
-      const summary = summarizeAgentResponse(response, lang)
-      const only = response.transactions.length === 1 ? response.transactions[0] : null
-      toasts.show({
-        ...summary,
-        action: only ? { label: ui.undo, run: () => undoFromToast(only.id) } : undefined,
-      })
+      if (!mountedRef.current) {
+        const summary = summarizeAgentResponse(response, lang)
+        const only = response.transactions.length === 1 ? response.transactions[0] : null
+        toasts.show({ ...summary, action: only ? { label: ui.undo, run: () => undoFromToast(only.id) } : undefined })
+      }
     } catch (e) {
-      if (e instanceof ApiError && e.status === 429) {
-        const limit = describeCapture(LIMIT_REACHED, lang)
-        toasts.show({ tone: 'warning', title: limit.title, lines: limit.detail ? [limit.detail] : [] })
-      } else {
-        toasts.show({
-          tone: 'error',
-          title: ui.answerFailed,
-          lines: [typed ? ui.you(typed) : ui.checkInternet],
-          action: { label: ui.retry, run: () => void submitAgent(call, typed) },
-        })
+      const limited = e instanceof ApiError && e.status === 429
+      const limit = describeCapture(LIMIT_REACHED, lang)
+      const errorText = limited ? `${limit.title} ${limit.detail ?? ''}`.trim() : `${ui.answerFailed} ${ui.checkInternet}`
+      updateTurn(id, {
+        status: 'error',
+        errorText,
+        retry: limited ? undefined : () => void submitAgent(call, typed, id),
+      })
+      if (!mountedRef.current) {
+        toasts.show(
+          limited
+            ? { tone: 'warning', title: limit.title, lines: limit.detail ? [limit.detail] : [] }
+            : { tone: 'error', title: ui.answerFailed, lines: [typed ? ui.you(typed) : ui.checkInternet] },
+        )
       }
     } finally {
       setPending((n) => n - 1)
     }
   }
+
 
   async function submit(call: () => Promise<CaptureResponse>, typed?: string) {
     setPhase('sending')
@@ -371,7 +411,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     try {
       await transactionsApi.remove(id)
       setResult((current) => (current ? { ...current, undone: true } : current))
-      setAgentResult((current) => (current ? { ...current, undoneIds: [...current.undoneIds, id] } : current))
+      markUndone(id)
     } catch {
       setError(failure(ui.undoFailed, ui.undoFailedHelp))
     } finally {
@@ -484,54 +524,91 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
           )}
         </div>
 
-        {agentMode && agentResult && !error && (
-          <div role="status" className="flex w-full max-w-sm flex-col gap-3 text-left">
-            <div className="border border-edge bg-surface p-4">
-              {agentResult.question && (
-                <p className="font-mono text-xs text-fg-subtle">{ui.you(agentResult.question)}</p>
-              )}
-              <p className="mt-2 text-[15px] text-fg">
-                {agentResult.response.status === 'ANSWERED'
-                  ? agentResult.response.answer
-                  : agentResult.response.status === 'INTERRUPTED'
-                    ? ui.interrupted
-                    : ui.notUnderstoodAgent}
-              </p>
-            </div>
-            {agentResult.response.transactions.map((tx) => {
-              const undone = agentResult.undoneIds.includes(tx.id)
-              const card = describeAgentTransaction(tx, lang)
-              return (
-                <div key={tx.id} className={cn('border bg-surface p-4', undone ? 'border-edge' : 'border-data/50')}>
-                  {undone ? (
-                    <p className="text-sm text-fg">{ui.undone}</p>
-                  ) : (
-                    <>
-                      <p className="text-[15px] font-medium text-fg">{card.title}</p>
-                      {card.detail && <p className="mt-1 text-sm text-fg-muted">{card.detail}</p>}
-                      <div className="mt-4 flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void undo(tx.id)}
-                          disabled={busy}
-                          className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-negative/60 disabled:opacity-60"
-                        >
-                          <Undo2 className="size-4" strokeWidth={1.8} /> {ui.undo}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void openEdit(tx.id)}
-                          disabled={busy}
-                          className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-brand/60 disabled:opacity-60"
-                        >
-                          <Pencil className="size-4" strokeWidth={1.8} /> {ui.edit}
-                        </button>
-                      </div>
-                    </>
-                  )}
+        {agentMode && turns.length > 0 && (
+          <div role="log" aria-live="polite" className="flex w-full max-w-xl flex-col gap-4 text-left">
+            {turns.map((turn) => (
+              <div key={turn.id} className="flex flex-col gap-2">
+                <div className="flex justify-end">
+                  <div className="max-w-[85%] border border-brand/30 bg-brand/10 px-4 py-3 text-[15px] text-fg">
+                    {turn.question ?? (
+                      <span className="flex items-center gap-2 text-fg-muted">
+                        <TypingDots /> {ui.transcribing}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              )
-            })}
+                <div className="flex justify-start">
+                  <div className="flex max-w-[85%] flex-col gap-2">
+                    <span className="flex items-center gap-1.5 font-mono text-[11px] text-fg-subtle">
+                      <LogoMark className="size-3.5 text-fg-subtle" /> Money Flow
+                    </span>
+                    {turn.status === 'pending' ? (
+                      <div className="border border-edge bg-surface px-4 py-3">
+                        <TypingDots />
+                      </div>
+                    ) : turn.status === 'error' ? (
+                      <div className="border border-negative/50 bg-surface px-4 py-3 text-[15px] text-fg">
+                        {turn.errorText}
+                        {turn.retry && (
+                          <button
+                            type="button"
+                            onClick={turn.retry}
+                            className="mt-2 block text-sm font-medium text-brand underline-offset-2 hover:underline"
+                          >
+                            {ui.retry}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="border border-edge bg-surface px-4 py-3 text-[15px] text-fg">
+                          {turn.response?.status === 'ANSWERED'
+                            ? turn.response.answer
+                            : turn.response?.status === 'INTERRUPTED'
+                              ? ui.interrupted
+                              : ui.notUnderstoodAgent}
+                        </div>
+                        {turn.response?.transactions.map((tx) => {
+                          const undone = turn.undoneIds.includes(tx.id)
+                          const card = describeAgentTransaction(tx, lang)
+                          return (
+                            <div key={tx.id} className={cn('border bg-surface p-4', undone ? 'border-edge' : 'border-data/50')}>
+                              {undone ? (
+                                <p className="text-sm text-fg">{ui.undone}</p>
+                              ) : (
+                                <>
+                                  <p className="text-[15px] font-medium text-fg">{card.title}</p>
+                                  {card.detail && <p className="mt-1 text-sm text-fg-muted">{card.detail}</p>}
+                                  <div className="mt-4 flex gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => void undo(tx.id)}
+                                      disabled={busy}
+                                      className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-negative/60 disabled:opacity-60"
+                                    >
+                                      <Undo2 className="size-4" strokeWidth={1.8} /> {ui.undo}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void openEdit(tx.id)}
+                                      disabled={busy}
+                                      className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-brand/60 disabled:opacity-60"
+                                    >
+                                      <Pencil className="size-4" strokeWidth={1.8} /> {ui.edit}
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+            <div ref={chatEndRef} className="scroll-mb-28" />
           </div>
         )}
 
@@ -632,7 +709,6 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
           onSaved={() => {
             setEditing(null)
             setResult(null)
-            setAgentResult(null)
             setError(null)
           }}
         />
@@ -641,3 +717,17 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
   )
 }
 
+/** Três pontinhos de "digitando" enquanto o áudio vira texto ou a resposta não chega. */
+function TypingDots() {
+  return (
+    <span aria-hidden className="inline-flex items-center gap-1">
+      {[0, 1, 2].map((i) => (
+        <span
+          key={i}
+          className="size-1.5 rounded-full bg-current animate-[typingDot_1.1s_ease-in-out_infinite]"
+          style={{ animationDelay: `${i * 0.15}s` }}
+        />
+      ))}
+    </span>
+  )
+}
