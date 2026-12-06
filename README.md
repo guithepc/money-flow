@@ -88,7 +88,7 @@ Key design decisions:
 | `V12__text_usage.sql` | Daily typed-message counter (`voice_usage.text_count`) |
 | `V13__owner_display_number.sql` | Per-owner `display_number` on accounts and transactions (trigger + `owner_sequence`) |
 | `V14__transaction_created_at.sql` | `transactions.created_at` for the activation funnel |
-| `V15__remove_telegram.sql` | Drops the Telegram bot's columns and tables, the reset tokens and the bot-only onboarding steps |
+| `V15__onboarding_without_bot_steps.sql` | Owners midway in the bot's account steps resume at the PWA's accounts step. The bot's columns and tables stay (unmapped) until a later migration drops them |
 
 ## Voice and text capture
 
