@@ -15,6 +15,9 @@ services:
       # Owners que enxergam a aba Admin (volumetria). Default: owner 1 (Guilherme).
       APP_ADMIN_OWNER_IDS: ${APP_ADMIN_OWNER_IDS:-1}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
+      # Guardrails de IA: AI_ENABLED=false desliga a IA na hora; teto diário estimado em dólares (dia UTC).
+      AI_ENABLED: ${AI_ENABLED:-true}
+      AI_DAILY_BUDGET_USD: ${AI_DAILY_BUDGET_USD:-5}
       SPRING_PROFILES_ACTIVE: prod
     labels:
       traefik.enable: "true"

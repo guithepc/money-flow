@@ -81,7 +81,7 @@ public class AgentService {
     }
 
     public Reply ask(Integer ownerId, String message, List<Turn> history, LocalDate today, String language) throws IOException {
-        AgentContext context = new AgentContext(ownerId, today);
+        AgentContext context = new AgentContext(ownerId, today, ownerWords(message, history));
         String instructions = instructions(today, language);
         List<ResponseInputItem> input = new ArrayList<>(historyItems(history));
         input.add(message(EasyInputMessage.Role.USER, message));
@@ -176,6 +176,19 @@ public class AgentService {
         Locale locale = "en".equalsIgnoreCase(language) ? Locale.ENGLISH : Locale.of("pt", "BR");
         String weekday = today.getDayOfWeek().getDisplayName(TextStyle.FULL, locale);
         return template.formatted(today, weekday, "en".equalsIgnoreCase(language) ? "English" : "Portuguese (Brazil)");
+    }
+
+    //---- This message plus the owner's previous one (the PWA keeps the history; a forged history only changes what
+    //---- the owner themself is allowed to register, never someone else's data).
+    static List<String> ownerWords(String message, List<Turn> history) {
+        List<String> words = new ArrayList<>();
+        words.add(message);
+        if (history != null)
+            history.stream()
+                    .filter(turn -> turn != null && turn.role() == Role.USER && turn.text() != null && !turn.text().isBlank())
+                    .reduce((first, second) -> second)
+                    .ifPresent(turn -> words.add(turn.text().length() > MAX_HISTORY_TEXT ? turn.text().substring(0, MAX_HISTORY_TEXT) : turn.text()));
+        return words;
     }
 
     static List<ResponseInputItem> historyItems(List<Turn> history) {

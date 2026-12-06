@@ -100,6 +100,7 @@ const UI = {
     agentTypeLabel: 'Escrever para o Money Flow',
     you: (text: string) => `Você: “${text}”`,
     answerFailed: 'Não consegui responder agora.',
+    aiPaused: 'O assistente está pausado por hoje. Você ainda pode registrar pela tela de transações.',
     notUnderstoodAgent: 'Não captei nada. Fale de novo, mais perto do microfone.',
     interrupted: 'Registrei, mas não consegui terminar a resposta. Confira abaixo.',
     captured: 'Captado! Pode seguir, eu aviso quando terminar.',
@@ -150,6 +151,7 @@ const UI = {
     agentTypeLabel: 'Type to Money Flow',
     you: (text: string) => `You: “${text}”`,
     answerFailed: "Couldn't answer right now.",
+    aiPaused: 'The assistant is paused for today. You can still add transactions from the transactions screen.',
     notUnderstoodAgent: "I didn't catch anything. Say it again, closer to the microphone.",
     interrupted: "I registered it but couldn't finish the answer. Check below.",
     captured: "Got it! Carry on, I'll let you know when it's done.",
@@ -279,18 +281,23 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
       }
     } catch (e) {
       const limited = e instanceof ApiError && e.status === 429
+      const paused = e instanceof ApiError && e.status === 503
       const limit = describeCapture(LIMIT_REACHED, lang)
-      const errorText = limited ? `${limit.title} ${limit.detail ?? ''}`.trim() : `${ui.answerFailed} ${ui.checkInternet}`
+      const errorText = paused
+        ? ui.aiPaused
+        : limited ? `${limit.title} ${limit.detail ?? ''}`.trim() : `${ui.answerFailed} ${ui.checkInternet}`
       updateTurn(id, {
         status: 'error',
         errorText,
-        retry: limited ? undefined : () => void submitAgent(call, typed, id),
+        retry: limited || paused ? undefined : () => void submitAgent(call, typed, id),
       })
       if (!mountedRef.current) {
         toasts.show(
-          limited
-            ? { tone: 'warning', title: limit.title, lines: limit.detail ? [limit.detail] : [] }
-            : { tone: 'error', title: ui.answerFailed, lines: [typed ? ui.you(typed) : ui.checkInternet] },
+          paused
+            ? { tone: 'warning', title: ui.aiPaused, lines: [] }
+            : limited
+              ? { tone: 'warning', title: limit.title, lines: limit.detail ? [limit.detail] : [] }
+              : { tone: 'error', title: ui.answerFailed, lines: [typed ? ui.you(typed) : ui.checkInternet] },
         )
       }
     } finally {
@@ -309,6 +316,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     } catch (e) {
       setResult(null)
       if (e instanceof ApiError && e.status === 429) setResult({ response: LIMIT_REACHED, sentence: '' })
+      else if (e instanceof ApiError && e.status === 503) setError(failure(ui.aiPaused))
       else setError(failure(ui.sendFailed, ui.checkInternet))
     } finally {
       setPhase('idle')

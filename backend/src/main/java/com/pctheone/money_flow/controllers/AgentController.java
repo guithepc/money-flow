@@ -3,6 +3,7 @@ package com.pctheone.money_flow.controllers;
 import com.pctheone.money_flow.dto.AgentResponseDTO;
 import com.pctheone.money_flow.services.WebOnboardingService;
 import com.pctheone.money_flow.services.agent.AgentService;
+import com.pctheone.money_flow.services.ai.AiPausedException;
 import com.pctheone.money_flow.services.agent.AgentService.Turn;
 import com.pctheone.money_flow.services.capture.VoiceTranscriptionService;
 import com.pctheone.money_flow.services.capture.VoiceUsageService;
@@ -101,6 +102,8 @@ public class AgentController {
         AgentService.Reply reply;
         try {
             reply = agentService.ask(ownerId, message, history, today(today), language);
+        } catch (AiPausedException e) {
+            throw e;
         } catch (IOException | RuntimeException e) {
             throw unavailable(e);
         }

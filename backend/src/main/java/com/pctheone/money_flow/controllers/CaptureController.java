@@ -7,6 +7,7 @@ import com.pctheone.money_flow.services.WebOnboardingService;
 import com.pctheone.money_flow.services.TransactionCaptureService.CategoryNotFound;
 import com.pctheone.money_flow.services.TransactionCaptureService.CategoryTypeMismatch;
 import com.pctheone.money_flow.services.TransactionCaptureService.NoAccount;
+import com.pctheone.money_flow.services.TransactionCaptureService.AmountRefused;
 import com.pctheone.money_flow.services.TransactionCaptureService.NotUnderstood;
 import com.pctheone.money_flow.services.TransactionCaptureService.Outcome;
 import com.pctheone.money_flow.services.TransactionCaptureService.Registered;
@@ -127,6 +128,8 @@ public class CaptureController {
                     new CaptureResponseDTO.Category(mismatch.category(), mismatch.categoryType()), remainingToday);
             case NoAccount ignored -> new CaptureResponseDTO("NO_ACCOUNT", transcription, null, null, remainingToday);
             case NotUnderstood ignored -> new CaptureResponseDTO("NOT_UNDERSTOOD", transcription, null, null, remainingToday);
+            //---- Capture registers the owner's own sentence with no guard; only the agent refuses amounts.
+            case AmountRefused ignored -> new CaptureResponseDTO("NOT_UNDERSTOOD", transcription, null, null, remainingToday);
         };
     }
 
@@ -135,7 +138,8 @@ public class CaptureController {
     }
 
     private static ResponseStatusException parserUnavailable(IOException e) {
-        log.error("Capture failed while calling OpenAI: {}", e.getMessage());
+        //---- Only the type: the SDK's message may carry request details.
+        log.error("Capture failed while calling OpenAI: {}", e.getClass().getSimpleName());
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not process the message right now");
     }
 
