@@ -8,7 +8,7 @@ import type { LegalDocumentKind } from './legalContent'
 export const TERMS_VERSION = '1.1'
 
 /** Data da versão acima (yyyy-mm-dd). */
-export const LEGAL_UPDATED_AT = '2026-12-05'
+export const LEGAL_UPDATED_AT = '2026-12-06'
 
 // ---- Valores citados no texto dos documentos. O email de suporte (SUPPORT_EMAIL) fica em lib/support.ts.
 

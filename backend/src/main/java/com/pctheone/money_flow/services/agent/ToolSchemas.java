@@ -42,6 +42,10 @@ public final class ToolSchemas {
         return Map.of("type", "string", "enum", values, "description", description);
     }
 
+    public static Map<String, Object> bool(String description) {
+        return Map.of("type", "boolean", "description", description);
+    }
+
     public static Map<String, Object> date(String description) {
         return string(description + " (ISO date, yyyy-MM-dd)");
     }

@@ -6,6 +6,7 @@ import com.pctheone.money_flow.dto.OpenAITransactionDTO;
 import com.pctheone.money_flow.dto.TransactionRegistrationResultDTO;
 import com.pctheone.money_flow.entities.CategoryEntity;
 import com.pctheone.money_flow.enums.CategoryTypeEnum;
+import com.pctheone.money_flow.enums.CurrencyEnum;
 import com.pctheone.money_flow.enums.OperationTypeEnum;
 import com.pctheone.money_flow.services.capture.OpenAITextClient;
 import com.pctheone.money_flow.utils.Json;
@@ -20,6 +21,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -48,6 +50,17 @@ public class TransactionCaptureService {
 
     public record NoAccount() implements Outcome {}
 
+    //---- The guard refused the amount (agent only): reason is a status the agent explains, e.g. AMOUNT_NOT_SAID.
+    public record AmountRefused(BigDecimal amount, CurrencyEnum currency, String reason) implements Outcome {}
+
+    //---- Last check before anything is saved: empty to go ahead, or the reason to refuse.
+    @FunctionalInterface
+    public interface AmountGuard {
+        Optional<String> check(BigDecimal amount, CurrencyEnum currency);
+
+        AmountGuard NONE = (amount, currency) -> Optional.empty();
+    }
+
     @Value("classpath:prompts/voice-parser.txt")
     Resource voiceParserPrompt;
 
@@ -64,15 +77,23 @@ public class TransactionCaptureService {
     TransactionsService transactionsService;
 
     public Outcome capture(String sentence, Integer ownerId) throws IOException {
+        return capture(sentence, ownerId, AmountGuard.NONE);
+    }
+
+    public Outcome capture(String sentence, Integer ownerId, AmountGuard guard) throws IOException {
         String template = new String(voiceParserPrompt.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         String prompt = String.format(template, listCategories(ownerId, CategoryTypeEnum.EXPENSE), listCategories(ownerId, CategoryTypeEnum.INCOME), listAccounts(ownerId));
         String response = openAITextClient.complete(prompt, sentence).orElse("{\"error\": \"NOT_UNDERSTOOD\"}");
-        return register(response, ownerId);
+        return register(response, ownerId, guard);
     }
 
     //---- GPT returns the transaction (accountId null when unsaid), {"error": "CATEGORY_NOT_FOUND", ...} or {"error": "NOT_UNDERSTOOD"}.
     //---- A category outside the owner's list is offered for creation, whichever way GPT phrased it.
     public Outcome register(String response, Integer ownerId) {
+        return register(response, ownerId, AmountGuard.NONE);
+    }
+
+    public Outcome register(String response, Integer ownerId, AmountGuard guard) {
         //---- Never log the response itself: it carries descriptions and amounts.
         log.info("GPT parser response received ({} chars) for owner {}.", response == null ? 0 : response.length(), ownerId);
 
@@ -104,7 +125,8 @@ public class TransactionCaptureService {
         CategoryTypeEnum expectedType = operationType == OperationTypeEnum.INCOME ? CategoryTypeEnum.INCOME : CategoryTypeEnum.EXPENSE;
 
         //---- Refuse instead of guessing: a missing, zero or "25.90" amount would register the wrong value.
-        if (MoneyFormat.parseBrazilian(transactionDTO.getAmount()).filter(amount -> amount.signum() > 0).isEmpty())
+        Optional<BigDecimal> amount = MoneyFormat.parseBrazilian(transactionDTO.getAmount()).filter(value -> value.signum() > 0);
+        if (amount.isEmpty())
             return new NotUnderstood();
 
         String categoryName = transactionDTO.getCategory() == null ? "" : transactionDTO.getCategory().trim();
@@ -121,6 +143,15 @@ public class TransactionCaptureService {
                 : accountService.defaultAccountId(ownerId);
         if (accountId.isEmpty())
             return new NoAccount();
+
+        CurrencyEnum currency = accountService.listAllAccounts(ownerId).stream()
+                .filter(account -> accountId.get().equals(account.getAccountId()))
+                .map(AccountDTO::getCurrency).findFirst().orElse(null);
+        Optional<String> refused = guard.check(amount.get(), currency);
+        if (refused.isPresent()) {
+            log.info("Amount refused by the guard for owner {}: {}", ownerId, refused.get());
+            return new AmountRefused(amount.get(), currency, refused.get());
+        }
 
         TransactionRegistrationResultDTO result = operationType == OperationTypeEnum.EXPENSE
                 ? transactionsService.registerExpense(ownerId, category.get().getDescription(), accountId.get(), transactionDTO.getAmount(), transactionDTO.getDescription())

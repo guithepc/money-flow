@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
+import com.pctheone.money_flow.services.ai.AiUsageService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -22,6 +23,9 @@ public class AdminController {
     private final AdminMetricsService metricsService;
     private final AdminFunnelService funnelService;
     private final AdminAccess adminAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    AiUsageService aiUsageService;
 
     public AdminController(AdminMetricsService metricsService, AdminFunnelService funnelService, AdminAccess adminAccess) {
         this.metricsService = metricsService;
@@ -44,5 +48,14 @@ public class AdminController {
         adminAccess.require(ownerId);
         log.info("Admin funnel requested by ownerId={}", ownerId);
         return ResponseEntity.ok(funnelService.collect());
+    }
+
+    //---- AI guardrails: today's estimated OpenAI spend against the budget, per feature and top 10 owners.
+    @GetMapping("/ai-usage")
+    public ResponseEntity<AiUsageService.Summary> aiUsage() {
+        Integer ownerId = (Integer) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        adminAccess.require(ownerId);
+        log.info("Admin AI usage requested by ownerId={}", ownerId);
+        return ResponseEntity.ok(aiUsageService.summary());
     }
 }

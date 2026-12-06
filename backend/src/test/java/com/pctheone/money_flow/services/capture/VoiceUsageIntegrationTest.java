@@ -99,6 +99,27 @@ public class VoiceUsageIntegrationTest {
                 "SELECT count FROM voice_usage WHERE owner_id = ? AND usage_date = ?", Integer.class, owner.getOwnerId(), LocalDate.of(2026, 10, 24)));
     }
 
+    //---- Guardrails P0: throwaway accounts get 5 voice and 20 text messages on their first day.
+    @Test
+    void newAccountHasLowerCapsOnItsFirstDay() {
+        OwnerEntity owner = owner(OnboardingStepEnum.DONE);
+        jdbcTemplate.update("UPDATE owner SET created_at = now() - interval '2 hours' WHERE owner_id = ?", owner.getOwnerId());
+
+        for (int i = 1; i <= 5; i++)
+            Assertions.assertTrue(voiceUsageService.consume(owner.getOwnerId()).allowed(), "voice " + i);
+        VoiceUsageService.Quota sixth = voiceUsageService.consume(owner.getOwnerId());
+        Assertions.assertFalse(sixth.allowed());
+        Assertions.assertEquals(5, sixth.limit());
+
+        for (int i = 1; i <= 20; i++)
+            Assertions.assertTrue(voiceUsageService.consumeText(owner.getOwnerId()).allowed(), "text " + i);
+        Assertions.assertFalse(voiceUsageService.consumeText(owner.getOwnerId()).allowed());
+
+        //---- A day later the normal caps apply to the same counters.
+        jdbcTemplate.update("UPDATE owner SET created_at = now() - interval '25 hours' WHERE owner_id = ?", owner.getOwnerId());
+        Assertions.assertEquals(20, voiceUsageService.consume(owner.getOwnerId()).limit());
+    }
+
     @Test
     void deletingTheOwnerDeletesItsUsage() {
         OwnerEntity owner = owner(OnboardingStepEnum.DONE);
@@ -119,6 +140,8 @@ public class VoiceUsageIntegrationTest {
         owner.setOnboardingStep(step);
         OwnerEntity saved = ownerRepository.save(owner);
         ownerIds.add(saved.getOwnerId());
+        //---- An established account unless a test says otherwise: new accounts have lower caps.
+        jdbcTemplate.update("UPDATE owner SET created_at = now() - interval '2 days' WHERE owner_id = ?", saved.getOwnerId());
         return saved;
     }
 

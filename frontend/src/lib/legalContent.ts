@@ -216,7 +216,7 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
         title: 'Para que usamos e com qual base legal',
         blocks: [
           'Usamos seus dados só para prestar o serviço que você pediu ao criar a conta: guardar e mostrar suas finanças, interpretar suas mensagens. Base legal: execução de contrato (LGPD art. 7º, V; GDPR art. 6(1)(b)).',
-          'O registro de aceite, o limite de pedidos de redefinição de senha e os logs técnicos servem para comprovar o aceite, manter o serviço seguro e corrigir erros. Base legal: legítimo interesse (LGPD art. 7º, IX; GDPR art. 6(1)(f)).',
+          'O registro de aceite, o limite de pedidos de redefinição de senha, o registro de uso do assistente (recurso usado, quantidade de texto processado e custo estimado, sem o conteúdo das mensagens) e os logs técnicos servem para comprovar o aceite, manter o serviço seguro e corrigir erros. Base legal: legítimo interesse (LGPD art. 7º, IX; GDPR art. 6(1)(f)).',
           'Não vendemos seus dados, não os usamos para publicidade e não os compartilhamos além do descrito abaixo.',
         ],
       },
@@ -224,7 +224,7 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
         title: 'Quem trata dados por nós',
         blocks: [
           [
-            'OpenAI (Estados Unidos): recebe o áudio das mensagens de voz para transcrição e o texto transcrito para interpretação. Para interpretar uma transação, enviamos junto os nomes e tipos das suas categorias e o ID, nome e saldo das suas contas. Vale a política de dados da API da OpenAI; pela versão vigente na data deste documento, esses dados não são usados para treinar modelos e podem ficar retidos pela OpenAI por até 30 dias para monitoramento de abuso.',
+            'OpenAI (Estados Unidos): interpreta o que você pede ao assistente. Recebe o áudio das mensagens de voz para transcrição e o texto para interpretação. Para registrar uma transação, enviamos os nomes e tipos das suas categorias e o ID, nome e saldo das suas contas. Para responder uma pergunta, o assistente envia só o que a resposta precisa: transações do período perguntado (data, descrição, categoria e valor), saldos das contas e posição de investimentos. Se você usar a leitura de comprovante ou a importação de extrato, a imagem ou o PDF enviado vai para a OpenAI, junto com os nomes das suas categorias e exemplos de como você categoriza. Pedimos à OpenAI que não guarde as respostas e enviamos só um código anônimo da conta (derivado do ID, sem nome nem email) para prevenção de abuso. Vale a política de dados da API da OpenAI; pela versão vigente na data deste documento, esses dados não são usados para treinar modelos e podem ficar retidos pela OpenAI por até 30 dias para monitoramento de abuso.',
             'Provedor de hospedagem (servidor VPS): é onde rodam a aplicação e o banco de dados com todos os dados acima. O banco de dados não fica exposto à internet.',
           ],
           'A OpenAI pode tratar dados fora do Brasil e da União Europeia. Essa transferência acontece porque são necessárias para prestar o serviço que você pediu.',
@@ -315,7 +315,7 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
         title: 'Why we use it and on what legal basis',
         blocks: [
           'We use your data only to provide the service you asked for when you created your account: storing and showing your finances, interpreting your messages. Legal basis: performance of a contract (LGPD art. 7, V; GDPR art. 6(1)(b)).',
-          'The consent record, the password reset request limit and technical logs are used to prove acceptance, keep the service secure and fix errors. Legal basis: legitimate interest (LGPD art. 7, IX; GDPR art. 6(1)(f)).',
+          'The consent record, the password reset request limit, the assistant usage record (feature used, amount of text processed and estimated cost, without the content of messages) and technical logs are used to prove acceptance, keep the service secure and fix errors. Legal basis: legitimate interest (LGPD art. 7, IX; GDPR art. 6(1)(f)).',
           'We do not sell your data, do not use it for advertising and do not share it beyond what is described below.',
         ],
       },
@@ -323,7 +323,7 @@ const PRIVACY: Record<LegalLang, LegalDocument> = {
         title: 'Who processes data for us',
         blocks: [
           [
-            'OpenAI (United States): receives the audio of voice messages for transcription and the transcribed text for interpretation. To interpret a transaction, we also send the names and types of your categories and the ID, name and balance of your accounts. OpenAI’s API data policy applies; under the version in force on the date of this document, this data is not used to train models and may be retained by OpenAI for up to 30 days for abuse monitoring.',
+            'OpenAI (United States): interprets what you ask the assistant. It receives the audio of voice messages for transcription and the text for interpretation. To register a transaction, we send the names and types of your categories and the ID, name and balance of your accounts. To answer a question, the assistant sends only what the answer needs: transactions from the period asked about (date, description, category and amount), account balances and investment positions. If you use receipt reading or statement import, the image or PDF you send goes to OpenAI, together with your category names and examples of how you categorize. We ask OpenAI not to store the responses and send only an anonymous account code (derived from the ID, with no name or email) for abuse prevention. OpenAI’s API data policy applies; under the version in force on the date of this document, this data is not used to train models and may be retained by OpenAI for up to 30 days for abuse monitoring.',
             'Hosting provider (VPS server): runs the application and the database holding all the data above. The database is not exposed to the internet.',
           ],
           'OpenAI may process data outside Brazil and the European Union. This transfer happens because they are necessary to provide the service you asked for.',
