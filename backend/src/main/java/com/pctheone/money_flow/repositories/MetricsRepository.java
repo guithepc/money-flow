@@ -14,9 +14,6 @@ public interface MetricsRepository extends Repository<OwnerEntity, Integer> {
     @Query(value = "SELECT COUNT(*) FROM owner", nativeQuery = true)
     long totalUsers();
 
-    @Query(value = "SELECT COUNT(*) FROM owner WHERE telegram_chat_id IS NOT NULL", nativeQuery = true)
-    long usersWithTelegram();
-
     @Query(value = "SELECT COUNT(*) FROM owner WHERE terms_accepted_at IS NOT NULL", nativeQuery = true)
     long usersAcceptedTerms();
 
@@ -53,14 +50,13 @@ public interface MetricsRepository extends Repository<OwnerEntity, Integer> {
 
     //---- Activation funnel per signup week (Monday) plus an all-time row (week NULL), newest week first.
     //---- A transaction's moment is created_at; rows from before V14 have none and fall back to their date.
-    //---- Columns: week, signed_up, linked, onboarded, first_tx, returned, eligible, median_hours.
+    //---- Columns: week, signed_up, onboarded, first_tx, returned, eligible, median_hours.
     @Query(value = """
             WITH tx AS (
                 SELECT owner_id, COALESCE(created_at, timestamp::timestamp) AS at FROM transactions
             ), cohort AS (
                 SELECT o.created_at,
                        date_trunc('week', o.created_at)::date AS week,
-                       o.telegram_chat_id IS NOT NULL AS linked,
                        o.onboarding_step::text = 'DONE' AS onboarded,
                        (SELECT MIN(tx.at) FROM tx WHERE tx.owner_id = o.owner_id) AS first_tx,
                        EXISTS (SELECT 1 FROM tx WHERE tx.owner_id = o.owner_id
@@ -71,7 +67,6 @@ public interface MetricsRepository extends Repository<OwnerEntity, Integer> {
             )
             SELECT week::text,
                    COUNT(*),
-                   COUNT(*) FILTER (WHERE linked),
                    COUNT(*) FILTER (WHERE onboarded),
                    COUNT(*) FILTER (WHERE first_tx IS NOT NULL),
                    COUNT(*) FILTER (WHERE returned AND eligible),

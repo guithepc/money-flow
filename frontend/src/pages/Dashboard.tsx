@@ -32,7 +32,7 @@ export function Dashboard() {
     currency,
     setCurrency,
   } = useCurrency()
-  // Saldos frescos ao voltar pro dashboard (o bot pode ter registrado algo).
+  // Saldos frescos ao voltar pro dashboard (a tela de gravar pode ter registrado algo).
   useEffect(() => refreshAccounts(), [refreshAccounts])
 
   // Trocar a moeda limpa a conta escolhida — voltar pra moeda anterior não

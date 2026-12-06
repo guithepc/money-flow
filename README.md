@@ -1,8 +1,8 @@
 # Money Flow
 
-Personal finance tracker where you **say** what you spent: "gastei 25 no supermercado" becomes an expense in Mercado on the account you use most. The main interface is a PWA (the web app saved to the iPhone home screen from Safari) with a record button; the React dashboard shows balances and analytics, and a Telegram bot offers the same voice/text logging plus positional commands.
+Personal finance tracker where you **say** what you spent: "gastei 25 no supermercado" becomes an expense in Mercado on the account you use most. The main interface is a PWA (the web app saved to the iPhone home screen from Safari) with a record button; the React dashboard shows balances and analytics.
 
-Built as a real tool I use daily to manage finances across currencies (EUR/BRL), now multi-user: anyone can register on the dashboard and link their own Telegram chat.
+Built as a real tool I use daily to manage finances across currencies (EUR/BRL), now multi-user: anyone can register and set up their accounts in under a minute.
 
 ![Dashboard](docs/dashboard.png)
 
@@ -27,11 +27,6 @@ Built as a real tool I use daily to manage finances across currencies (EUR/BRL),
           │ PostgreSQL│ │ OpenAI         │
           │ 17+Flyway │ │ Whisper + GPT  │
           └───────────┘ └────────────────┘
-
-       ┌────────────┐
-       │  Telegram  │──webhook──▶ POST /api/integration/telegram-webhook
-       │  Bot API   │            (X-Telegram-Bot-Api-Secret-Token)
-       └────────────┘
 ```
 
 ## Tech Stack
@@ -42,7 +37,6 @@ Built as a real tool I use daily to manage finances across currencies (EUR/BRL),
 - Spring Data JPA (Hibernate) with `ddl-auto=validate`, schema managed by Flyway migrations
 - PostgreSQL 17 with custom ENUMs (`frequency`, `operation`, `category_type`, `currency`) and `NUMERIC` for monetary values
 - OpenAI Java SDK: Whisper for voice transcription, GPT for parsing the transcription into a transaction
-- `telegrambots-meta` for the Telegram webhook payloads
 
 ### Frontend
 - React 19 + TypeScript + Vite
@@ -62,21 +56,20 @@ Five domain tables with PostgreSQL ENUMs for fixed domains and foreign keys for 
 
 | Table | Purpose |
 |-------|---------|
-| `owner` | User accounts with email/password auth, Telegram chat link and one-time invite (`invite_uuid` + expiration), bot `language` and onboarding state (`onboarding_step`, `onboarding_draft`) |
+| `owner` | User accounts with email/password auth, `language` and onboarding state (`onboarding_step`) |
 | `account` | Financial accounts (checking, savings, etc.) with running balance and currency (`BRL`/`EUR`/`USD`) |
 | `category` | Transaction categories, per user, typed `EXPENSE`/`INCOME`, unique per `(owner_id, description)` |
 | `recurring_payment` | Templates for recurring charges, amount can change over time |
 | `transactions` | Immutable financial event records |
 
-Support tables: `refresh_token` (hashed, rotated browser sessions), `password_reset_token`, `telegram_processed_update`
-(webhook idempotency), `voice_usage` (daily voice and text caps per owner) and `owner_sequence` (per-owner numbering).
+Support tables: `refresh_token` (hashed, rotated browser sessions), `voice_usage` (daily voice and text caps per owner) and `owner_sequence` (per-owner numbering).
 `account` and `transactions` carry a `display_number` (1, 2, 3... per owner) filled by a trigger; the primary key stays internal.
 
 Key design decisions:
 - `NUMERIC` for all monetary values, `BigDecimal` in Java. Never floating point for money
 - Currency lives on the account. There are no exchange rates: amounts in different currencies are never summed together
 - `recurring_payment` and `transactions` both have `amount`. Not duplication. The template can change (e.g. gym price increases), the recorded event doesn't
-- `recurring_payment_id` in transactions is nullable. Ad-hoc transactions from Telegram don't come from recurring rules
+- `recurring_payment_id` in transactions is nullable. Ad-hoc transactions from the PWA don't come from recurring rules
 - Schema is version-controlled in `backend/src/main/resources/db/migration` (Flyway) and validated by Hibernate at startup. Existing databases adopt `V1__baseline.sql` through `baseline-on-migrate`
 
 | Migration | Change |
@@ -94,62 +87,18 @@ Key design decisions:
 | `V11__owner_created_at.sql` | `owner.created_at` for the admin metrics |
 | `V12__text_usage.sql` | Daily typed-message counter (`voice_usage.text_count`) |
 | `V13__owner_display_number.sql` | Per-owner `display_number` on accounts and transactions (trigger + `owner_sequence`) |
+| `V14__transaction_created_at.sql` | `transactions.created_at` for the activation funnel |
+| `V15__onboarding_without_bot_steps.sql` | Owners midway in the bot's account steps resume at the PWA's accounts step. The bot's columns and tables stay (unmapped) until a later migration drops them |
 
-## Telegram Bot
+## Voice and text capture
 
-### Linking a chat
-1. Register on the dashboard and open **Configurações → Telegram**
-2. Generate an invite: the API returns a deep link `t.me/<bot>?start=<uuid>` valid for 15 minutes
-3. Opening the link sends `/start <uuid>` and links that chat to the account. Unlinked chats are refused
+Say or type a sentence like *"gastei 25 no supermercado"* on the PWA's record screen. Audio is transcribed by Whisper and the text is parsed by GPT (`prompts/voice-parser.txt`) against **your** categories and accounts, then registered as an expense or income (`TransactionCaptureService`).
 
-### Guided onboarding
-Right after the first link the bot walks a new user through setup (state in `owner.onboarding_step`):
-
-1. **Language**: 🇧🇷 Português / 🇬🇧 English buttons (Telegram's language first). Seeds the base categories in that language: Mercado, Restaurantes, Transporte, Casa (expense), Salário, Renda extra (income) / Groceries, Eating out, Transport, Home, Salary, Side income
-2. **Account**: one text or voice message like *"Nubank, 50 mil reais"*. GPT splits name/currency/amount (`prompts/account-parser.txt`), the amount is parsed deterministically (`50 mil`, `1.250,90`, `1250.90`, `-300`). Only missing fields are asked (currency via buttons). Duplicate names are refused (account names are unique per owner, case-insensitive; `POST /api/accounts` answers `409`)
-3. **Confirmation** (mandatory): *"Nubank · R$ 50.000,00 — está certo?"*. The balance goes straight into `account.balance`, it is not a transaction
-4. **More accounts?** loops back to step 2
-5. **Categories + first voice message**: the first registered transaction finishes onboarding with the dashboard link
-
-Sending anything unexpected repeats the current question (also `/start`). `/ajuda` works at any step and `/cancelar` leaves the flow keeping what was already saved. Re-linking an owner that finished onboarding does not restart it; owners that already had a linked chat or at least one account are migrated as `DONE`; the others get the flow when they link Telegram. Replies are sent only after the database transaction commits, and transcription/GPT parsing run outside the owner row lock.
-
-All bot replies are in the owner's language (`messages/bot_pt.properties` / `bot_en.properties`; falls back to the Telegram client language when none was chosen).
-
-### Voice messages
-Send a voice note like *"gastei 25 no supermercado"*. The audio is transcribed by Whisper and parsed by GPT (`prompts/voice-parser.txt`) against **your** categories and accounts, then registered as an expense or income. The same parser (`TransactionCaptureService`) serves the bot and the PWA.
-
-- **Category by meaning:** "supermercado" lands in Mercado, "estacionamento" in Transporte, "farmácia" in Saúde when you have it. Only when nothing in your list covers the subject does it offer to create one (*"Não encontrei a categoria "Saúde". Quer criar como gasto?"* with Yes/No buttons).
+- **Category by meaning:** "supermercado" lands in Mercado, "estacionamento" in Transporte, "farmácia" in Saúde when you have it. Only when nothing in your list covers the subject does the PWA offer to create one.
 - **Account optional:** without an account in the sentence, the one with the most transactions in the last 90 days is used.
 - **Amounts are never guessed:** a missing, zero or ambiguous amount gets "não entendi" instead of a wrong value.
+- **Daily caps:** 20 voice notes (`voice.daily-limit`) and 100 texts (`text.daily-limit`) per owner, counted before OpenAI is called.
 - Parser quality is measured with `backend/eval/voice-parser` (100 sentences against the real API; see its README).
-
-Typing the same sentence works too (*"gastei 25 no supermercado"*): any message without a leading `/` goes through the same GPT parser, skipping Whisper. Text has its own daily cap (`text.daily-limit`, 100 by default), separate from the voice one, so typing stays available after the voice limit. An unknown `/command` gets a pointer to `/ajuda` instead of silence.
-
-### Commands
-Positional interface for quick logging on the go. The command menu is registered on startup via `setMyCommands` (Portuguese by default, English for `en` clients).
-
-| Command | Example | Description |
-|---------|---------|-------------|
-| `/gasto` | `/gasto mercado carne moida 25,90 1` | Log an expense: `<category> <description...> <amount> <account number>` (description can have several words; the number is the one `/contas` shows) |
-| `/entrada` | `/entrada salario salario de maio 3.500,00 1` | Log income, same format as `/gasto` |
-| `/categorias` | `/categorias` | List your categories |
-| `/nova_categoria` | `/nova_categoria freela entrada` | Create a category (type `gasto`/`entrada`, default `gasto`) |
-| `/nova_conta` | `/nova_conta nubank 1000 BRL` | Create an account (currency `BRL`/`EUR`/`USD`, default `EUR`; the balance may be negative, e.g. `-1.500,00` for a credit card) |
-| `/contas` | `/contas` | List accounts with balances |
-| `/transacoes` | `/transacoes` | Transactions from the last 7 days |
-| `/deletar_transacao` | `/deletar_transacao 4` | Delete a transaction by the number `/transacoes` shows |
-| `/ajuda` / `/help` | `/ajuda` | List the available commands |
-
-Accounts and transactions are numbered per user (1, 2, 3...) in `display_number`, filled by a database trigger (`V13`); the global primary key never reaches the bot. Numbers are not reused after a delete, so an old `/gasto ... 3` can never land on another account.
-
-The old hyphenated names (`/add-categoria`, `/add-conta`, `/deletar-transacao`) still work as aliases for now.
-
-Values use Brazilian/Portuguese format: comma as decimal separator (`25,90`), period only as thousands separator (`1.000,50`). `25.90` is rejected as ambiguous, and transaction amounts must be greater than zero.
-
-### Reliability
-- The webhook always answers `200`, so Telegram never retries an update because of a processing error; the user gets a friendly reply instead (unknown category, invalid amount, invalid account, generic failure)
-- Processed `update_id`s are stored in `telegram_processed_update` (kept 7 days) and duplicates are skipped
-- Inline keyboard clicks (`callback_query`) are routed by callback data prefix (`<prefix>:<payload>`) to a `TelegramCallbackHandler` bean
 
 ## Dashboard
 
@@ -164,19 +113,19 @@ Web interface for financial analytics (pt-BR):
   - Monthly income vs expense comparison
   - Recent transactions grouped by day
   - Period picker (week, 30 days, month, year or custom range), currency display selector (BRL / EUR / USD) and a toggle to hide values
-- **Onboarding** (first access, also right after sign-up): language (🇧🇷/🇬🇧, preselected from the browser) → accounts with current balance → the base categories in that language → first expense on the capture screen. Same `onboarding_step` as the bot, so it resumes where the person stopped in either channel
+- **Onboarding** (first access, also right after sign-up): language (🇧🇷/🇬🇧, preselected from the browser) → accounts with current balance → the base categories in that language → first expense on the capture screen. State in `owner.onboarding_step`, so it resumes where the person stopped
 - **Registrar** (`/registrar`, the PWA `start_url`): tap the microphone, say the expense, see it registered with **Desfazer** and **Editar**; or type the sentence. Full screen on the phone
 - **Contas**: total balance and list of accounts (new account, rename, delete)
-- **Configurações**: Telegram invite link, data export, account deletion
-- **Admin** (only for `app.admin-owner-ids`): users, transactions and accounts volumetry
+- **Configurações**: language, data export, account deletion
+- **Admin** (only for `app.admin-owner-ids`): activation funnel by signup week, users, transactions and accounts volumetry
 - Installable PWA: `manifest.webmanifest`, `apple-touch-icon`, standalone display
 
 ## API Endpoints
 
-All endpoints except `/api/auth/*` and the Telegram webhook require `Authorization: Bearer <jwt>`. The owner always comes from the token, never from the request.
+All endpoints except `/api/auth/*` require `Authorization: Bearer <jwt>`. The owner always comes from the token, never from the request.
 
 ### Auth
-Sessions use a short-lived access JWT (`JWT_EXPIRATION`, 15 min by default) kept only in memory by the dashboard, plus a 30-day refresh token (`JWT_REFRESH_EXPIRATION_DAYS`) in an `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/auth`. The refresh token is opaque, stored hashed in `refresh_token` and rotated on every refresh; presenting an already-rotated token revokes the whole session. Set `AUTH_COOKIE_SECURE=false` only for local dev over plain http. A password reset revokes every refresh token of the owner and rejects access tokens issued before it.
+Sessions use a short-lived access JWT (`JWT_EXPIRATION`, 15 min by default) kept only in memory by the dashboard, plus a 30-day refresh token (`JWT_REFRESH_EXPIRATION_DAYS`) in an `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/auth`. The refresh token is opaque, stored hashed in `refresh_token` and rotated on every refresh; presenting an already-rotated token revokes the whole session. Set `AUTH_COOKIE_SECURE=false` only for local dev over plain http. Password recovery goes through support (there is no email delivery yet); setting `owner.password_changed_at` rejects access tokens issued before it.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -184,14 +133,11 @@ Sessions use a short-lived access JWT (`JWT_EXPIRATION`, 15 min by default) kept
 | POST | `/api/auth/login` | Authenticate, receive an access JWT and the refresh cookie |
 | POST | `/api/auth/refresh` | Exchange the refresh cookie for a new access JWT and rotate the cookie (`401` when missing, expired or revoked) |
 | POST | `/api/auth/logout` | Revoke the session server-side and clear the cookie |
-| POST | `/api/auth/password-reset/request` | Send a reset link through the linked Telegram chat (always `202`, no account enumeration) |
-| POST | `/api/auth/password-reset/confirm` | Set a new password with the token from the link |
 
 ### Owner
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/owner/me` | Profile: terms status, Telegram link, admin flag |
-| POST | `/api/owner/telegram-invite` | Generate a one-time Telegram deep link |
+| GET | `/api/owner/me` | Profile: terms status, admin flag |
 | POST | `/api/owner/terms-acceptance` | Accept the current terms version |
 | GET | `/api/owner/export` | Download all your data as JSON |
 | DELETE | `/api/owner` | Delete the account and all its data (password required) |
@@ -236,7 +182,7 @@ Every query takes `startDate` / `endDate` and an optional `accountId`.
 | DELETE | `/api/transactions/{id}` | Delete (balance reverted); also the PWA's undo |
 
 ### Capture (PWA)
-A typed sentence or a recorded voice note becomes a transaction, with the same parser and daily limits as the bot
+A typed sentence or a recorded voice note becomes a transaction, within the daily limits
 (20 voice notes and 100 texts a day). The response carries only facts (`status`, the registered transaction with its
 `id` for undo, or the category to offer creating); the PWA owns the wording.
 
@@ -252,11 +198,7 @@ Undo is `DELETE /api/transactions/{id}`.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/admin/metrics` | Users, transactions and accounts volumetry (`403` unless the owner is in `app.admin-owner-ids`) |
-
-### Integration
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/integration/telegram-webhook` | Telegram updates, validated by `X-Telegram-Bot-Api-Secret-Token` |
+| GET | `/api/admin/funnel` | Activation funnel per signup week: signed up → finished onboarding → first transaction → returned the next week |
 
 ## Testar o PWA no iPhone (local)
 
@@ -284,5 +226,5 @@ Backups are **encrypted** with [age](https://age-encryption.org): `ops/backup-db
 
 ## Roadmap
 
-Planned and tracked in Linear (project "Money Flow", team PCT). Current focus: the PWA voice capture on the iPhone,
-onboarding without Telegram, and transfers between accounts.
+Planned and tracked in Linear (project "Money Flow", team PCT). Current focus: the PWA voice capture on the iPhone
+and transfers between accounts.

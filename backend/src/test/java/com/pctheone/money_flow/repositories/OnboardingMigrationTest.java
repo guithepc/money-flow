@@ -14,7 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 import javax.sql.DataSource;
 import java.util.UUID;
 
-//---- Runs V1..V5 on an empty scratch schema, inserts owners, then V6, and checks who skips onboarding.
+//---- Runs the migrations up to a version on an empty scratch schema, inserts owners, then the next one, and checks
+//---- the data moved as expected (V6: who skips onboarding; V15: owners midway in the bot's account steps).
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -57,6 +58,33 @@ public class OnboardingMigrationTest {
 
         Assertions.assertThrows(Exception.class, () -> jdbcTemplate.update(
                 "INSERT INTO " + schema + ".account (owner_id, description, balance) VALUES (?, 'NUBANK', 10)", owner));
+    }
+
+    @Test
+    void ownersMidwayInTheBotsAccountStepResumeOnTheAccountsStep() {
+        migrate("14");
+        Integer confirming = insertOwner("confirming", 222L);
+        Integer moreAccounts = insertOwner("more-accounts", null);
+        Integer done = insertOwner("done", 333L);
+        Integer fresh = insertOwner("fresh", null);
+        setStep(confirming, "ACCOUNT_CONFIRM");
+        setStep(moreAccounts, "MORE_ACCOUNTS");
+        setStep(done, "DONE");
+
+        migrate("15");
+
+        Assertions.assertEquals("ACCOUNT", stepOf(confirming));
+        Assertions.assertEquals("ACCOUNT", stepOf(moreAccounts));
+        Assertions.assertEquals("DONE", stepOf(done));
+        Assertions.assertEquals("LANGUAGE", stepOf(fresh));
+        //---- The bot's data stays until a later migration drops it: the previous app version must still start.
+        Assertions.assertEquals(222L, jdbcTemplate.queryForObject("SELECT telegram_chat_id FROM " + schema + ".owner WHERE owner_id = ?", Long.class, confirming));
+        Assertions.assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_schema = ? " +
+                "AND table_name IN ('telegram_processed_update', 'password_reset_token')", Integer.class, schema));
+    }
+
+    private void setStep(Integer ownerId, String step) {
+        jdbcTemplate.update("UPDATE " + schema + ".owner SET onboarding_step = '" + step + "'::" + schema + ".onboarding_step WHERE owner_id = ?", ownerId);
     }
 
     private void migrate(String target) {

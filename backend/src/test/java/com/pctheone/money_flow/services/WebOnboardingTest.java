@@ -8,7 +8,6 @@ import com.pctheone.money_flow.enums.OnboardingStepEnum;
 import com.pctheone.money_flow.repositories.OwnerRepository;
 import com.pctheone.money_flow.services.WebOnboardingService.Status;
 import com.pctheone.money_flow.services.WebOnboardingService.Step;
-import com.pctheone.money_flow.services.telegram.TelegramApiClient;
 import com.pctheone.money_flow.utils.LegalTerms;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -17,7 +16,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -25,17 +23,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-//---- PWA onboarding against a real database, on the same owner state the bot uses.
+//---- PWA onboarding against a real database (owner.onboarding_step and owner.language).
 @SpringBootTest(properties = {
-        "telegram.bot-token=test-token",
-        "telegram.webhook-secret=test-secret",
         "jwt.secret=tmpGFRC21ovxZhKhbd11YOC3Kw8YDyg5KcBb1dlMY0c=",
         "jwt.expiration=3600000"
 })
 public class WebOnboardingTest {
-
-    @MockitoBean
-    TelegramApiClient telegramApiClient;
 
     @Autowired
     WebOnboardingService onboarding;
@@ -119,13 +112,7 @@ public class WebOnboardingTest {
     }
 
     @Test
-    void ownerMidwayOnTheBotResumesOnTheAccountsStep() {
-        Integer owner = existingOwner(OnboardingStepEnum.MORE_ACCOUNTS, "pt");
-        Assertions.assertEquals(Step.ACCOUNTS, onboarding.status(owner).step());
-    }
-
-    @Test
-    void ownerDoneOnTheBotIsDoneOnThePwaAndARegistrationChangesNothing() {
+    void ownerAlreadyDoneStaysDoneAfterARegistration() {
         Integer owner = existingOwner(OnboardingStepEnum.DONE, "pt");
         onboarding.transactionRegistered(owner);
         Assertions.assertEquals(Step.DONE, onboarding.status(owner).step());
@@ -143,7 +130,7 @@ public class WebOnboardingTest {
     }
 
     @Test
-    void botLanguageStepDoesNotAddASecondSet() {
+    void seedingAgainInAnotherLanguageDoesNotAddASecondSet() {
         Integer owner = signUp();
         onboarding.chooseLanguage(owner, "pt");
 
@@ -159,7 +146,7 @@ public class WebOnboardingTest {
     }
 
     private Integer existingOwner(OnboardingStepEnum step, String language) {
-        OwnerEntity owner = new OwnerEntity(null, "Bot", email(), null, "x".repeat(60), null, null, language, step, null, null, null, null);
+        OwnerEntity owner = new OwnerEntity(null, "Owner", email(), "x".repeat(60), language, step, null, null, null);
         Integer id = ownerRepository.save(owner).getOwnerId();
         owners.add(id);
         return id;

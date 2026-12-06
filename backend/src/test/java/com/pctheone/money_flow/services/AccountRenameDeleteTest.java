@@ -130,7 +130,7 @@ public class AccountRenameDeleteTest {
 
     private Integer createOwner(String prefix) {
         String email = prefix + "-" + UUID.randomUUID() + "@account.test";
-        OwnerEntity entity = ownerRepository.save(new OwnerEntity(null, prefix, email, null, "x".repeat(60), null, null, null, OnboardingStepEnum.DONE, null, null, null, null));
+        OwnerEntity entity = ownerRepository.save(new OwnerEntity(null, prefix, email, "x".repeat(60), null, OnboardingStepEnum.DONE, null, null, null));
         return entity.getOwnerId();
     }
 }

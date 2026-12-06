@@ -27,8 +27,6 @@ public interface AccountRepository extends JpaRepository<AccountEntity, Integer>
 
     Optional<AccountEntity> findByAccountIdAndOwnerOwnerId(Integer accountId, Integer ownerId);
 
-    Optional<AccountEntity> findByOwnerOwnerIdAndDisplayNumber(Integer ownerId, Integer displayNumber);
-
     boolean existsByOwnerOwnerIdAndDescriptionIgnoreCase(Integer ownerId, String description);
 
     //---- LEFT JOIN keeps accounts with no recent transactions (count 0); display_number breaks ties.

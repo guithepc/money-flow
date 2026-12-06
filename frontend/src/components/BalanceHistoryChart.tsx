@@ -168,7 +168,7 @@ export function WaitingBackend({ loading, height }: { loading?: boolean; height:
     >
       <p className="text-sm text-fg-muted">Sem movimentações neste período.</p>
       <p className="font-mono text-xs text-fg-subtle">
-        Mande um áudio para o bot para ver seu primeiro gasto aqui.
+        Grave um áudio em Registrar para ver seu primeiro gasto aqui.
       </p>
     </div>
   )

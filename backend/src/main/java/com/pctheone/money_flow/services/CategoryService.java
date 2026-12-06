@@ -16,6 +16,6 @@ public interface CategoryService {
     void seedBaseCategories(Integer ownerId, LanguageEnum language);
 
     //---- Base categories only for an owner with none yet: a web sign-up seeded in Portuguese doesn't get the English
-    //---- set on top when the bot onboarding later picks English. True when it seeded.
+    //---- set on top when the onboarding later picks English. True when it seeded.
     boolean seedBaseCategoriesIfNone(Integer ownerId, LanguageEnum language);
 }

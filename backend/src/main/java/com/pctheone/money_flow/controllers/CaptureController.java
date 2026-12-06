@@ -10,8 +10,8 @@ import com.pctheone.money_flow.services.TransactionCaptureService.NoAccount;
 import com.pctheone.money_flow.services.TransactionCaptureService.NotUnderstood;
 import com.pctheone.money_flow.services.TransactionCaptureService.Outcome;
 import com.pctheone.money_flow.services.TransactionCaptureService.Registered;
-import com.pctheone.money_flow.services.telegram.VoiceTranscriptionService;
-import com.pctheone.money_flow.services.telegram.VoiceUsageService;
+import com.pctheone.money_flow.services.capture.VoiceTranscriptionService;
+import com.pctheone.money_flow.services.capture.VoiceUsageService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,8 +30,7 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Optional;
 
-//---- The PWA's way in: a typed sentence or a recorded voice note becomes a transaction, same parser and daily
-//---- limits as the Telegram bot.
+//---- The PWA's way in: a typed sentence or a recorded voice note becomes a transaction, within the daily limits.
 @RestController
 @RequestMapping("/api/capture")
 public class CaptureController {

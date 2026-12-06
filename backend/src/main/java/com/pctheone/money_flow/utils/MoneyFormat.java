@@ -28,7 +28,7 @@ public class MoneyFormat {
         return Optional.of(new BigDecimal(format(amount)));
     }
 
-    //---- Display rule (bot + dashboard): currency symbol first, then the amount in pt-BR notation
+    //---- Display rule (same as the dashboard): currency symbol first, then the amount in pt-BR notation
     //---- (dot thousands, comma decimals, always 2 decimals). A negative sign goes before the symbol.
     //---- BRL -> "R$ 1.250,90" | EUR -> "€ 681,03" | USD -> "US$ 10,00" | negative -> "-R$ 12,00"
     //---- Same notation users type amounts in, so it never depends on the currency's home locale.

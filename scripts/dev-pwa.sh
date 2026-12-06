@@ -81,7 +81,6 @@ AUTH_COOKIE_SECURE=false java -jar "$JAR" \
   --spring.profiles.active=local \
   --spring.datasource.url="jdbc:postgresql://localhost:5432/$DB" \
   --spring.datasource.username="$PGUSER" --spring.datasource.password="$PGPASSWORD" \
-  --telegram.url=http://127.0.0.1:9/bot \
   --server.port=8080 > "$LOGS/backend.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 90); do

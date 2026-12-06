@@ -21,7 +21,7 @@ const numberFmt = new Intl.NumberFormat('pt-BR', {
 
 /**
  * Formata um valor na moeda da conta — não converte câmbio. Mesma regra das
- * respostas do bot (`MoneyFormat.format` no backend): símbolo à esquerda +
+ * formato do backend (`MoneyFormat.format`): símbolo à esquerda +
  * número em notação pt-BR; o sinal vem antes do símbolo.
  * `R$ 1.250,90` · `€ 681,03` · `US$ 10,00` · `-R$ 12,00`
  */
@@ -39,7 +39,7 @@ export function formatAmountInput(value: number): string {
 }
 
 /**
- * Lê o valor digitado no formato brasileiro (mesma regra do bot): ponto só como
+ * Lê o valor digitado no formato brasileiro (mesma regra do backend): ponto só como
  * separador de milhar, vírgula como decimal, até 2 casas. `null` se inválido.
  * `1.250,90` · `1250,90` · `1250` → ok · `25.90` · `1,999` · `abc` → null
  */

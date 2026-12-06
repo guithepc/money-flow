@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 //---- GET /api/owner/export: everything stored about the owner (right of access / portability).
-//---- The password hash and the Telegram invite token are left out on purpose (secrets, not information about the user).
+//---- The password hash is left out on purpose (secrets, not information about the user).
 @Getter
 @AllArgsConstructor
 public class OwnerDataExportDTO {
@@ -24,7 +24,7 @@ public class OwnerDataExportDTO {
     private List<Transaction> transactions;
     private List<RecurringPayment> recurringPayments;
 
-    public record Profile(String name, String email, Long telegramChatId, String language, String onboardingStep,
+    public record Profile(String name, String email, String language, String onboardingStep,
                           LocalDateTime termsAcceptedAt, String termsVersion) {
     }
 

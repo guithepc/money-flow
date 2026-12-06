@@ -10,7 +10,7 @@ import java.util.List;
 @Service
 public class AdminFunnelService {
 
-    private static final AdminFunnelDTO.Cohort EMPTY = new AdminFunnelDTO.Cohort(null, 0, 0, 0, 0, 0, 0, null);
+    private static final AdminFunnelDTO.Cohort EMPTY = new AdminFunnelDTO.Cohort(null, 0, 0, 0, 0, 0, null);
 
     private final MetricsRepository metrics;
 
@@ -39,8 +39,7 @@ public class AdminFunnelService {
                 asLong(row[3]),
                 asLong(row[4]),
                 asLong(row[5]),
-                asLong(row[6]),
-                row[7] == null ? null : ((Number) row[7]).doubleValue());
+                row[6] == null ? null : ((Number) row[6]).doubleValue());
     }
 
     private long asLong(Object value) {
