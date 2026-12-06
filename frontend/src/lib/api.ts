@@ -327,6 +327,13 @@ export const authApi = {
   logout: async (): Promise<void> => {
     await authFetch('/auth/logout')
   },
+
+  /** Sempre 202 (não revela se o email existe); 429 quando passa do limite. */
+  requestPasswordReset: (email: string) => authPost('/auth/password-reset/request', { email }),
+
+  /** 204 no sucesso; 400 com TOKEN_INVALID | TOKEN_EXPIRED | TOKEN_USED | WEAK_PASSWORD. */
+  confirmPasswordReset: (token: string, newPassword: string) =>
+    authPost('/auth/password-reset/confirm', { token, newPassword }),
 }
 
 export const ownerApi = {

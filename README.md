@@ -37,6 +37,7 @@ Built as a real tool I use daily to manage finances across currencies (EUR/BRL),
 - Spring Data JPA (Hibernate) with `ddl-auto=validate`, schema managed by Flyway migrations
 - PostgreSQL 17 with custom ENUMs (`frequency`, `operation`, `category_type`, `currency`) and `NUMERIC` for monetary values
 - OpenAI Java SDK: Whisper for voice transcription, GPT for parsing the transcription into a transaction
+- Mailroomly REST API for transactional email (password reset), called with Spring's `RestClient`
 
 ### Frontend
 - React 19 + TypeScript + Vite
@@ -125,7 +126,9 @@ Web interface for financial analytics (pt-BR):
 All endpoints except `/api/auth/*` require `Authorization: Bearer <jwt>`. The owner always comes from the token, never from the request.
 
 ### Auth
-Sessions use a short-lived access JWT (`JWT_EXPIRATION`, 15 min by default) kept only in memory by the dashboard, plus a 30-day refresh token (`JWT_REFRESH_EXPIRATION_DAYS`) in an `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/auth`. The refresh token is opaque, stored hashed in `refresh_token` and rotated on every refresh; presenting an already-rotated token revokes the whole session. Set `AUTH_COOKIE_SECURE=false` only for local dev over plain http. Password recovery goes through support (there is no email delivery yet); setting `owner.password_changed_at` rejects access tokens issued before it.
+Sessions use a short-lived access JWT (`JWT_EXPIRATION`, 15 min by default) kept only in memory by the dashboard, plus a 30-day refresh token (`JWT_REFRESH_EXPIRATION_DAYS`) in an `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/auth`. The refresh token is opaque, stored hashed in `refresh_token` and rotated on every refresh; presenting an already-rotated token revokes the whole session. Set `AUTH_COOKIE_SECURE=false` only for local dev over plain http. Setting `owner.password_changed_at` rejects access tokens issued before it.
+
+Password reset goes by email through [Mailroomly](https://mailroomly.com/docs/developers/rest). The link (`/reset-password?token=…`) is valid for 30 minutes and single-use; only the token's SHA-256 is stored in `password_reset_token`, and a new request replaces the previous link. Requests are limited to 3 per email per hour and always answer the same, whether or not the account exists. A successful reset ends every session and emails a "password changed" notice after commit. Configure `MAILROOMLY_API_KEY` (`mp_live_…` in production, `mp_test_…` in dev/staging: validated but never delivered) and `MAILROOMLY_FROM` (an address on a domain verified in Mailroomly). Without the key, nothing is sent and a warning is logged. `APP_FRONTEND_URL` sets the link's host in prod.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -133,6 +136,8 @@ Sessions use a short-lived access JWT (`JWT_EXPIRATION`, 15 min by default) kept
 | POST | `/api/auth/login` | Authenticate, receive an access JWT and the refresh cookie |
 | POST | `/api/auth/refresh` | Exchange the refresh cookie for a new access JWT and rotate the cookie (`401` when missing, expired or revoked) |
 | POST | `/api/auth/logout` | Revoke the session server-side and clear the cookie |
+| POST | `/api/auth/password-reset/request` | Email a reset link (`{email}`); always `202`, `429` past the limit |
+| POST | `/api/auth/password-reset/confirm` | Set a new password (`{token, newPassword}`); `204`, or `400` with `TOKEN_INVALID`, `TOKEN_EXPIRED`, `TOKEN_USED` or `WEAK_PASSWORD` |
 
 ### Owner
 | Method | Endpoint | Description |
