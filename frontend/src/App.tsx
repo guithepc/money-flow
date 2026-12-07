@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Sidebar } from '@/components/Sidebar'
+import { Toaster } from '@/components/Toaster'
 import { Dashboard } from '@/pages/Dashboard'
 import { Capture } from '@/pages/Capture'
 import { Onboarding } from '@/pages/Onboarding'
@@ -117,6 +118,7 @@ function AuthenticatedApp({ onLogout }: { onLogout: () => void }) {
             {view === 'reports' && <Placeholder title="Relatórios" />}
             {view === 'settings' && <Settings />}
             {view === 'admin' && admin && <Admin />}
+            <Toaster />
           </div>
         </CurrencyProvider>
       )}

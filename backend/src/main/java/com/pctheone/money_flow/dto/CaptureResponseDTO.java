@@ -17,7 +17,13 @@ public record CaptureResponseDTO(
         Integer remainingToday) {
 
     public record Transaction(Integer id, OperationTypeEnum operationType, BigDecimal amount, CurrencyEnum currency,
-                              String account, String category, BigDecimal newBalance) {}
+                              String account, String category, BigDecimal newBalance, String description) {
+
+        public Transaction(Integer id, OperationTypeEnum operationType, BigDecimal amount, CurrencyEnum currency,
+                           String account, String category, BigDecimal newBalance) {
+            this(id, operationType, amount, currency, account, category, newBalance, null);
+        }
+    }
 
     public record Category(String name, CategoryTypeEnum type) {}
 }

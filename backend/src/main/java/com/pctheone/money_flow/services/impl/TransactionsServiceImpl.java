@@ -133,7 +133,7 @@ public class TransactionsServiceImpl implements TransactionsService {
         accountRepository.decrementBalance(accountId, amountValue);
         Optional<AccountEntity> account = accountRepository.findById(accountId);
 
-        return new TransactionRegistrationResultDTO(amountValue, account.get().getBalance(), account.get().getCurrency(), account.get().getDescription(), category.get().getDescription(), transactionId);
+        return new TransactionRegistrationResultDTO(amountValue, account.get().getBalance(), account.get().getCurrency(), account.get().getDescription(), category.get().getDescription(), transactionId, description);
     }
 
     @Transactional
@@ -152,7 +152,7 @@ public class TransactionsServiceImpl implements TransactionsService {
         accountRepository.incrementBalance(accountId, amountValue);
         Optional<AccountEntity> account = accountRepository.findById(accountId);
 
-        return new TransactionRegistrationResultDTO(amountValue, account.get().getBalance(), account.get().getCurrency(), account.get().getDescription(), category.get().getDescription(), transactionId);
+        return new TransactionRegistrationResultDTO(amountValue, account.get().getBalance(), account.get().getCurrency(), account.get().getDescription(), category.get().getDescription(), transactionId, description);
     }
 
     @Override

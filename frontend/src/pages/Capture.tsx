@@ -1,16 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { LayoutGrid, Loader2, Mic, Pencil, SendHorizontal, Square, Undo2, Volume2, VolumeX } from 'lucide-react'
+import { LayoutGrid, Loader2, Pencil, SendHorizontal, Undo2 } from 'lucide-react'
 import { EditTransactionDialog } from '@/components/EditTransactionDialog'
+import { VoiceOrb, type OrbMode } from '@/components/VoiceOrb'
 import { LogoMark } from '@/components/Logo'
 import { ApiError, agentApi, captureApi, categoriesApi, transactionsApi } from '@/lib/api'
-import {
-  describeAgentTransaction,
-  loadSpeakPreference,
-  nextHistory,
-  saveSpeakPreference,
-  speak,
-  stopSpeaking,
-} from '@/lib/agent'
+import { describeAgentTransaction, nextHistory, summarizeAgentResponse } from '@/lib/agent'
+import { toasts } from '@/lib/toast'
 import {
   describeCapture,
   formatElapsed,
@@ -25,13 +20,26 @@ import { cn } from '@/lib/utils'
 /** Gravações mais longas param sozinhas: uma frase de gasto cabe folgada nisso. */
 const MAX_RECORDING_SECONDS = 30
 
+/** Quanto tempo o check de "áudio captado" fica no botão antes de voltar ao microfone. */
+const CAPTURED_MS = 1400
+
+/** 'sending' só no onboarding: fora dele o envio roda em segundo plano e a tela fica livre. */
 type Phase = 'idle' | 'recording' | 'sending'
 
-/** Resposta do agente: a pergunta feita, o que ele disse e o que registrou (com o que já foi desfeito). */
-interface AgentResult {
-  question: string
-  response: AgentResponse
+/**
+ * Uma troca do chat: a fala da pessoa (à direita) e a resposta do Money Flow (à esquerda).
+ * Vive só em memória: ao sair da tela, o chat recomeça.
+ */
+interface ChatTurn {
+  id: number
+  /** Texto da pessoa. Áudio: null até a transcrição voltar junto com a resposta. */
+  question: string | null
+  status: 'pending' | 'done' | 'error'
+  response?: AgentResponse
   undoneIds: number[]
+  /** Erro: reenvia a mesma mensagem. */
+  retry?: () => void
+  errorText?: string
 }
 
 interface Result {
@@ -88,15 +96,17 @@ const UI = {
     agentEyebrow: 'Money Flow',
     agentTitle: 'Pergunte ou registre',
     agentSubtitle: '“com o que gastei mais este mês?” ou “gastei 25 no mercado”.',
-    thinking: 'Pensando…',
     agentPlaceholder: 'ou escreva: quanto gastei este mês?',
     agentTypeLabel: 'Escrever para o Money Flow',
     you: (text: string) => `Você: “${text}”`,
     answerFailed: 'Não consegui responder agora.',
     notUnderstoodAgent: 'Não captei nada. Fale de novo, mais perto do microfone.',
     interrupted: 'Registrei, mas não consegui terminar a resposta. Confira abaixo.',
-    speakOn: 'Ler respostas em voz alta',
-    speakOff: 'Parar de ler respostas em voz alta',
+    captured: 'Captado! Pode seguir, eu aviso quando terminar.',
+    sent: 'Enviado! Eu aviso quando terminar.',
+    processing: (n: number) => (n === 1 ? 'Processando em segundo plano…' : `Processando ${n} em segundo plano…`),
+    retry: 'Tentar de novo',
+    transcribing: 'Transcrevendo…',
   },
   en: {
     dashboard: 'Dashboard',
@@ -136,15 +146,17 @@ const UI = {
     agentEyebrow: 'Money Flow',
     agentTitle: 'Ask or register',
     agentSubtitle: '“what did I spend the most on this month?” or “spent 25 at the supermarket”.',
-    thinking: 'Thinking…',
     agentPlaceholder: 'or type: how much did I spend this month?',
     agentTypeLabel: 'Type to Money Flow',
     you: (text: string) => `You: “${text}”`,
     answerFailed: "Couldn't answer right now.",
     notUnderstoodAgent: "I didn't catch anything. Say it again, closer to the microphone.",
     interrupted: "I registered it but couldn't finish the answer. Check below.",
-    speakOn: 'Read answers aloud',
-    speakOff: 'Stop reading answers aloud',
+    captured: "Got it! Carry on, I'll let you know when it's done.",
+    sent: "Sent! I'll let you know when it's done.",
+    processing: (n: number) => (n === 1 ? 'Processing in the background…' : `Processing ${n} in the background…`),
+    retry: 'Try again',
+    transcribing: 'Transcribing…',
   },
 } as const
 
@@ -176,52 +188,116 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
   /** Fora do onboarding a tela conversa com o agente; no onboarding, registra o primeiro gasto direto. */
   const agentMode = !onboarding
   const [history, setHistory] = useState<AgentTurn[]>([])
-  const [agentResult, setAgentResult] = useState<AgentResult | null>(null)
-  const [speakOn, setSpeakOn] = useState(() => loadSpeakPreference())
+  const [turns, setTurns] = useState<ChatTurn[]>([])
+  const chatEndRef = useRef<HTMLDivElement | null>(null)
+  /** Fora da tela o chat não aparece: aí o resultado vira um aviso. */
+  const mountedRef = useRef(true)
+  /** Check de "captado" no botão: a chave muda a cada envio para a animação tocar de novo. */
+  const [captured, setCaptured] = useState<{ key: number; typed: boolean } | null>(null)
+  /** Mensagens ainda processando em segundo plano. */
+  const [pending, setPending] = useState(0)
 
   const recorderRef = useRef<MediaRecorder | null>(null)
   const timerRef = useRef<number | null>(null)
+  const capturedTimerRef = useRef<number | null>(null)
+  /** Lê o volume da voz para a esfera reagir enquanto grava. */
+  const audioCtxRef = useRef<AudioContext | null>(null)
+  const analyserRef = useRef<AnalyserNode | null>(null)
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [turns])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(
     () => () => {
       if (timerRef.current) window.clearInterval(timerRef.current)
+      if (capturedTimerRef.current) window.clearTimeout(capturedTimerRef.current)
       recorderRef.current?.stream.getTracks().forEach((track) => track.stop())
-      stopSpeaking()
+      void audioCtxRef.current?.close().catch(() => undefined)
     },
     [],
   )
-
-  function toggleSpeak() {
-    const next = !speakOn
-    setSpeakOn(next)
-    saveSpeakPreference(next)
-    if (!next) stopSpeaking()
-  }
 
   function askContext() {
     return { history, today: todayIso(), language: lang }
   }
 
-  async function submitAgent(call: () => Promise<AgentResponse>, typed?: string) {
-    setPhase('sending')
+  function showCaptured(typed: boolean) {
+    if (capturedTimerRef.current) window.clearTimeout(capturedTimerRef.current)
+    setCaptured({ key: Date.now(), typed })
+    capturedTimerRef.current = window.setTimeout(() => setCaptured(null), CAPTURED_MS)
+  }
+
+  function markUndone(id: number) {
+    setTurns((all) => all.map((t) => (t.response?.transactions.some((tx) => tx.id === id) ? { ...t, undoneIds: [...t.undoneIds, id] } : t)))
+  }
+
+  function updateTurn(id: number, patch: Partial<ChatTurn>) {
+    setTurns((all) => all.map((t) => (t.id === id ? { ...t, ...patch } : t)))
+  }
+
+  async function undoFromToast(id: number) {
+    try {
+      await transactionsApi.remove(id)
+      markUndone(id)
+      toasts.show({ tone: 'success', title: ui.undone })
+    } catch {
+      toasts.show({ tone: 'error', title: ui.undoFailed, lines: [ui.undoFailedHelp] })
+    }
+  }
+
+  /**
+   * Libera a pessoa na hora: mostra o check, processa em segundo plano e avisa no fim
+   * com o resumo (ou o erro, com "Tentar de novo").
+   */
+  async function submitAgent(call: () => Promise<AgentResponse>, typed?: string, turnId?: number) {
     setError(null)
+    if (turnId === undefined) showCaptured(Boolean(typed))
+    if (typed) setText('')
+    const id = turnId ?? Date.now() + Math.random()
+    if (turnId === undefined) setTurns((all) => [...all, { id, question: typed ?? null, status: 'pending', undoneIds: [] }])
+    else updateTurn(id, { status: 'pending', retry: undefined, errorText: undefined })
+    setPending((n) => n + 1)
     try {
       const response = await call()
       const question = typed ?? response.transcription ?? ''
-      setAgentResult({ question, response, undoneIds: [] })
+      updateTurn(id, { question: question || null, status: 'done', response })
       if (response.status === 'ANSWERED' || response.status === 'INTERRUPTED') {
         setHistory((current) => nextHistory(current, question, response.answer))
-        if (typed) setText('')
-        if (speakOn && response.answer) speak(response.answer, lang)
+      }
+      if (!mountedRef.current) {
+        const summary = summarizeAgentResponse(response, lang)
+        const only = response.transactions.length === 1 ? response.transactions[0] : null
+        toasts.show({ ...summary, action: only ? { label: ui.undo, run: () => undoFromToast(only.id) } : undefined })
       }
     } catch (e) {
-      setAgentResult(null)
-      if (e instanceof ApiError && e.status === 429) setError(describeCapture(LIMIT_REACHED, lang))
-      else setError(failure(ui.answerFailed, ui.checkInternet))
+      const limited = e instanceof ApiError && e.status === 429
+      const limit = describeCapture(LIMIT_REACHED, lang)
+      const errorText = limited ? `${limit.title} ${limit.detail ?? ''}`.trim() : `${ui.answerFailed} ${ui.checkInternet}`
+      updateTurn(id, {
+        status: 'error',
+        errorText,
+        retry: limited ? undefined : () => void submitAgent(call, typed, id),
+      })
+      if (!mountedRef.current) {
+        toasts.show(
+          limited
+            ? { tone: 'warning', title: limit.title, lines: limit.detail ? [limit.detail] : [] }
+            : { tone: 'error', title: ui.answerFailed, lines: [typed ? ui.you(typed) : ui.checkInternet] },
+        )
+      }
     } finally {
-      setPhase('idle')
+      setPending((n) => n - 1)
     }
   }
+
 
   async function submit(call: () => Promise<CaptureResponse>, typed?: string) {
     setPhase('sending')
@@ -239,12 +315,39 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     }
   }
 
+  /** O AudioContext nasce no toque (antes de qualquer await): o Safari do iPhone exige um gesto. */
+  function audioContext(): AudioContext | null {
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctor) return null
+    try {
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') audioCtxRef.current = new Ctor()
+      void audioCtxRef.current.resume().catch(() => undefined)
+      return audioCtxRef.current
+    } catch {
+      return null
+    }
+  }
+
+  function listenTo(stream: MediaStream, ctx: AudioContext | null) {
+    if (!ctx) return
+    try {
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 256
+      analyser.smoothingTimeConstant = 0.6
+      ctx.createMediaStreamSource(stream).connect(analyser)
+      analyserRef.current = analyser
+    } catch {
+      analyserRef.current = null
+    }
+  }
+
   async function startRecording() {
     setError(null)
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setError(failure(ui.noRecorder, ui.httpsOnly))
       return
     }
+    const ctx = audioContext()
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -260,8 +363,11 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     }
     recorder.onstop = () => {
       stream.getTracks().forEach((track) => track.stop())
+      analyserRef.current?.disconnect()
+      analyserRef.current = null
       if (timerRef.current) window.clearInterval(timerRef.current)
       const audio = new Blob(chunks, { type: recorder.mimeType || mimeType || 'audio/webm' })
+      if (agentMode) setPhase('idle')
       if (audio.size === 0) {
         setPhase('idle')
         setError(failure(ui.nothingHeard, ui.nothingHeardHelp))
@@ -271,8 +377,10 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
       else void submit(() => captureApi.voice(audio))
     }
     recorderRef.current = recorder
+    listenTo(stream, ctx)
     recorder.start()
-    stopSpeaking()
+    if (capturedTimerRef.current) window.clearTimeout(capturedTimerRef.current)
+    setCaptured(null)
     setResult(null)
     setElapsed(0)
     setPhase('recording')
@@ -303,7 +411,7 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     try {
       await transactionsApi.remove(id)
       setResult((current) => (current ? { ...current, undone: true } : current))
-      setAgentResult((current) => (current ? { ...current, undoneIds: [...current.undoneIds, id] } : current))
+      markUndone(id)
     } catch {
       setError(failure(ui.undoFailed, ui.undoFailedHelp))
     } finally {
@@ -340,11 +448,14 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
     }
   }
 
+  const orbMode: OrbMode =
+    phase === 'recording' ? 'recording' : phase === 'sending' ? 'busy' : captured ? 'captured' : 'idle'
+
   const message = error ?? (!agentMode && result ? describeCapture(result.response, lang) : null)
   const registered = result?.response.status === 'REGISTERED' ? result.response.transaction : null
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background">
+    <main className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-background">
       <header className="flex items-center justify-between px-5 pt-5">
         <span className="flex items-center gap-2.5">
           <LogoMark className="text-fg" />
@@ -359,26 +470,14 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
             {ui.skip}
           </button>
         ) : (
-          <span className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleSpeak}
-              aria-label={speakOn ? ui.speakOff : ui.speakOn}
-              aria-pressed={speakOn}
-              title={speakOn ? ui.speakOff : ui.speakOn}
-              className="flex items-center border border-edge px-2.5 py-2 text-fg-muted transition-colors hover:text-fg"
-            >
-              {speakOn ? <Volume2 className="size-4" strokeWidth={1.8} /> : <VolumeX className="size-4" strokeWidth={1.8} />}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenDashboard}
-              className="flex items-center gap-2 border border-edge px-3 py-2 text-xs text-fg-muted transition-colors hover:text-fg md:hidden"
-            >
-              <LayoutGrid className="size-4" strokeWidth={1.8} />
-              {ui.dashboard}
-            </button>
-          </span>
+          <button
+            type="button"
+            onClick={onOpenDashboard}
+            className="flex items-center gap-2 border border-edge px-3 py-2 text-xs text-fg-muted transition-colors hover:text-fg md:hidden"
+          >
+            <LayoutGrid className="size-4" strokeWidth={1.8} />
+            {ui.dashboard}
+          </button>
         )}
       </header>
 
@@ -396,79 +495,120 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
           onClick={toggleRecording}
           disabled={phase === 'sending' || busy}
           aria-label={phase === 'recording' ? ui.stop : ui.record}
-          className={cn(
-            'relative flex size-36 items-center justify-center rounded-full transition-transform duration-150 active:scale-95 disabled:opacity-60',
-            phase === 'recording' ? 'bg-negative text-background' : 'bg-brand text-background',
-          )}
+          className="group relative flex size-56 items-center justify-center rounded-full outline-none transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-brand/60 active:scale-95 disabled:opacity-60"
         >
-          {phase === 'recording' && (
-            <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-negative/40" />
-          )}
-          {phase === 'sending' ? (
-            <Loader2 className="size-12 animate-spin" strokeWidth={1.8} />
-          ) : phase === 'recording' ? (
-            <Square className="size-11" strokeWidth={1.8} fill="currentColor" />
-          ) : (
-            <Mic className="size-14" strokeWidth={1.8} />
-          )}
+          {/* O canvas passa das bordas do botão: os picos da voz não são cortados. */}
+          <VoiceOrb
+            mode={orbMode}
+            analyserRef={analyserRef}
+            className="pointer-events-none absolute -inset-1/2 size-[200%] max-w-none"
+          />
+          {phase === 'sending' && <Loader2 className="relative size-7 animate-spin text-brand" strokeWidth={1.8} />}
         </button>
 
-        <p className="font-mono text-xs text-fg-subtle" aria-live="polite">
-          {phase === 'recording'
-            ? ui.recording(formatElapsed(elapsed))
-            : phase === 'sending'
-              ? agentMode ? ui.thinking : ui.sending
-              : ui.tapToSpeak}
-        </p>
+        <div className="flex flex-col items-center gap-2" aria-live="polite">
+          <p className={cn('font-mono text-xs', captured && phase === 'idle' ? 'text-data' : 'text-fg-subtle')}>
+            {phase === 'recording'
+              ? ui.recording(formatElapsed(elapsed))
+              : phase === 'sending'
+                ? ui.sending
+                : captured
+                  ? captured.typed ? ui.sent : ui.captured
+                  : ui.tapToSpeak}
+          </p>
+          {pending > 0 && (
+            <p className="flex items-center gap-1.5 font-mono text-[11px] text-fg-subtle">
+              <Loader2 className="size-3 animate-spin" strokeWidth={2} />
+              {ui.processing(pending)}
+            </p>
+          )}
+        </div>
 
-        {agentMode && agentResult && !error && (
-          <div role="status" className="flex w-full max-w-sm flex-col gap-3 text-left">
-            <div className="border border-edge bg-surface p-4">
-              {agentResult.question && (
-                <p className="font-mono text-xs text-fg-subtle">{ui.you(agentResult.question)}</p>
-              )}
-              <p className="mt-2 text-[15px] text-fg">
-                {agentResult.response.status === 'ANSWERED'
-                  ? agentResult.response.answer
-                  : agentResult.response.status === 'INTERRUPTED'
-                    ? ui.interrupted
-                    : ui.notUnderstoodAgent}
-              </p>
-            </div>
-            {agentResult.response.transactions.map((tx) => {
-              const undone = agentResult.undoneIds.includes(tx.id)
-              const card = describeAgentTransaction(tx, lang)
-              return (
-                <div key={tx.id} className={cn('border bg-surface p-4', undone ? 'border-edge' : 'border-data/50')}>
-                  {undone ? (
-                    <p className="text-sm text-fg">{ui.undone}</p>
-                  ) : (
-                    <>
-                      <p className="text-[15px] font-medium text-fg">{card.title}</p>
-                      {card.detail && <p className="mt-1 text-sm text-fg-muted">{card.detail}</p>}
-                      <div className="mt-4 flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void undo(tx.id)}
-                          disabled={busy}
-                          className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-negative/60 disabled:opacity-60"
-                        >
-                          <Undo2 className="size-4" strokeWidth={1.8} /> {ui.undo}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void openEdit(tx.id)}
-                          disabled={busy}
-                          className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-brand/60 disabled:opacity-60"
-                        >
-                          <Pencil className="size-4" strokeWidth={1.8} /> {ui.edit}
-                        </button>
-                      </div>
-                    </>
-                  )}
+        {agentMode && turns.length > 0 && (
+          <div role="log" aria-live="polite" className="flex w-full max-w-xl flex-col gap-4 text-left">
+            {turns.map((turn) => (
+              <div key={turn.id} className="flex flex-col gap-2">
+                <div className="flex justify-end">
+                  <div className="max-w-[85%] border border-brand/30 bg-brand/10 px-4 py-3 text-[15px] text-fg">
+                    {turn.question ?? (
+                      <span className="flex items-center gap-2 text-fg-muted">
+                        <TypingDots /> {ui.transcribing}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              )
-            })}
+                <div className="flex justify-start">
+                  <div className="flex max-w-[85%] flex-col gap-2">
+                    <span className="flex items-center gap-1.5 font-mono text-[11px] text-fg-subtle">
+                      <LogoMark className="size-3.5 text-fg-subtle" /> Money Flow
+                    </span>
+                    {turn.status === 'pending' ? (
+                      <div className="border border-edge bg-surface px-4 py-3">
+                        <TypingDots />
+                      </div>
+                    ) : turn.status === 'error' ? (
+                      <div className="border border-negative/50 bg-surface px-4 py-3 text-[15px] text-fg">
+                        {turn.errorText}
+                        {turn.retry && (
+                          <button
+                            type="button"
+                            onClick={turn.retry}
+                            className="mt-2 block text-sm font-medium text-brand underline-offset-2 hover:underline"
+                          >
+                            {ui.retry}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="border border-edge bg-surface px-4 py-3 text-[15px] text-fg">
+                          {turn.response?.status === 'ANSWERED'
+                            ? turn.response.answer
+                            : turn.response?.status === 'INTERRUPTED'
+                              ? ui.interrupted
+                              : ui.notUnderstoodAgent}
+                        </div>
+                        {turn.response?.transactions.map((tx) => {
+                          const undone = turn.undoneIds.includes(tx.id)
+                          const card = describeAgentTransaction(tx, lang)
+                          return (
+                            <div key={tx.id} className={cn('border bg-surface p-4', undone ? 'border-edge' : 'border-data/50')}>
+                              {undone ? (
+                                <p className="text-sm text-fg">{ui.undone}</p>
+                              ) : (
+                                <>
+                                  <p className="text-[15px] font-medium text-fg">{card.title}</p>
+                                  {card.detail && <p className="mt-1 text-sm text-fg-muted">{card.detail}</p>}
+                                  <div className="mt-4 flex gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => void undo(tx.id)}
+                                      disabled={busy}
+                                      className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-negative/60 disabled:opacity-60"
+                                    >
+                                      <Undo2 className="size-4" strokeWidth={1.8} /> {ui.undo}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void openEdit(tx.id)}
+                                      disabled={busy}
+                                      className="flex flex-1 items-center justify-center gap-2 border border-edge px-3 py-2.5 text-sm text-fg transition-colors hover:border-brand/60 disabled:opacity-60"
+                                    >
+                                      <Pencil className="size-4" strokeWidth={1.8} /> {ui.edit}
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+            <div ref={chatEndRef} className="scroll-mb-28" />
           </div>
         )}
 
@@ -569,11 +709,25 @@ export function Capture({ onOpenDashboard, onboarding }: { onOpenDashboard: () =
           onSaved={() => {
             setEditing(null)
             setResult(null)
-            setAgentResult(null)
             setError(null)
           }}
         />
       )}
     </main>
+  )
+}
+
+/** Três pontinhos de "digitando" enquanto o áudio vira texto ou a resposta não chega. */
+function TypingDots() {
+  return (
+    <span aria-hidden className="inline-flex items-center gap-1">
+      {[0, 1, 2].map((i) => (
+        <span
+          key={i}
+          className="size-1.5 rounded-full bg-current animate-[typingDot_1.1s_ease-in-out_infinite]"
+          style={{ animationDelay: `${i * 0.15}s` }}
+        />
+      ))}
+    </span>
   )
 }

@@ -68,7 +68,7 @@ public class RegisterTransactionTool implements AgentTool {
             case Registered registered -> {
                 TransactionRegistrationResultDTO r = registered.result();
                 context.registered().add(new CaptureResponseDTO.Transaction(r.getTransactionId(), registered.operationType(),
-                        r.getAmount(), r.getCurrency(), r.getAccountDescription(), r.getCategoryDescription(), r.getNewBalance()));
+                        r.getAmount(), r.getCurrency(), r.getAccountDescription(), r.getCategoryDescription(), r.getNewBalance(), r.getDescription()));
                 result.put("status", "REGISTERED");
                 result.put("type", registered.operationType().name());
                 result.put("amount", r.getAmount());

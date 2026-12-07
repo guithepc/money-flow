@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
-import { describeAgentTransaction, loadSpeakPreference, nextHistory, saveSpeakPreference, speak, speechLang } from './agent'
-import type { AgentTurn } from './types'
+import { describe, expect, it } from 'vitest'
+import { describeAgentTransaction, nextHistory, summarizeAgentResponse } from './agent'
+import type { AgentResponse, AgentTurn, CapturedTransaction } from './types'
 
 describe('nextHistory', () => {
   it('appends the question and the answer', () => {
@@ -23,46 +23,6 @@ describe('nextHistory', () => {
   })
 })
 
-describe('speech', () => {
-  it('maps the app language to a voice language', () => {
-    expect(speechLang('pt')).toBe('pt-BR')
-    expect(speechLang('en')).toBe('en-US')
-  })
-
-  it('speaks with the device voice and cancels what was playing', () => {
-    class FakeUtterance {
-      lang = ''
-      voice: unknown = null
-      text: string
-      constructor(text: string) {
-        this.text = text
-      }
-    }
-    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance)
-    const synth = { speak: vi.fn(), cancel: vi.fn(), getVoices: () => [{ lang: 'pt_BR' } as SpeechSynthesisVoice] }
-
-    expect(speak('Você gastou R$ 10,00.', 'pt', synth)).toBe(true)
-    expect(synth.cancel).toHaveBeenCalled()
-    const utterance = synth.speak.mock.calls[0][0] as FakeUtterance
-    expect(utterance.text).toBe('Você gastou R$ 10,00.')
-    expect(utterance.lang).toBe('pt-BR')
-    expect(utterance.voice).toEqual({ lang: 'pt_BR' })
-    vi.unstubAllGlobals()
-  })
-
-  it('does nothing without speech support', () => {
-    expect(speak('oi', 'pt', undefined)).toBe(false)
-  })
-
-  it('remembers when reading aloud is turned off', () => {
-    const store = new Map<string, string>()
-    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) }
-    expect(loadSpeakPreference(storage)).toBe(true)
-    saveSpeakPreference(false, storage)
-    expect(loadSpeakPreference(storage)).toBe(false)
-  })
-})
-
 describe('describeAgentTransaction', () => {
   it('uses the capture card text', () => {
     const message = describeAgentTransaction(
@@ -71,5 +31,51 @@ describe('describeAgentTransaction', () => {
     )
     expect(message.tone).toBe('success')
     expect(message.title).toContain('Mercado · Nubank')
+  })
+})
+
+const market: CapturedTransaction = {
+  id: 1, operationType: 'EXPENSE', amount: 25, currency: 'EUR', account: 'Revolut', category: 'Supermercado', newBalance: 475,
+  description: 'compras da semana',
+}
+const reply = (over: Partial<AgentResponse>): AgentResponse => ({
+  status: 'ANSWERED', transcription: null, answer: null, transactions: [], remainingToday: null, ...over,
+})
+
+describe('summarizeAgentResponse', () => {
+  it('sums up one registered expense with category and description', () => {
+    expect(summarizeAgentResponse(reply({ answer: 'Registrei.', transactions: [market] }), 'pt')).toEqual({
+      tone: 'success',
+      title: 'Gasto de € 25,00 em Supermercado',
+      lines: ['compras da semana · Revolut'],
+    })
+  })
+
+  it('falls back to the account when there is no description', () => {
+    const income = { ...market, operationType: 'INCOME' as const, category: 'Salário', description: null }
+    const summary = summarizeAgentResponse(reply({ transactions: [income] }), 'en')
+    expect(summary.title).toBe('Income of € 25,00 in Salário')
+    expect(summary.lines).toEqual(['Revolut'])
+  })
+
+  it('lists each transaction when several were registered', () => {
+    const summary = summarizeAgentResponse(reply({ transactions: [market, { ...market, id: 2, category: 'Café' }] }), 'pt')
+    expect(summary.title).toBe('2 lançamentos registrados')
+    expect(summary.lines).toHaveLength(2)
+    expect(summary.lines[1]).toContain('em Café')
+  })
+
+  it('shows the answer for a question', () => {
+    expect(summarizeAgentResponse(reply({ answer: 'Você gastou € 120,00 este mês.' }), 'pt').title).toBe('Você gastou € 120,00 este mês.')
+  })
+
+  it('flags audio it could not understand as an error', () => {
+    expect(summarizeAgentResponse(reply({ status: 'NOT_UNDERSTOOD' }), 'pt').tone).toBe('error')
+  })
+
+  it('warns when it registered but the answer was cut', () => {
+    const summary = summarizeAgentResponse(reply({ status: 'INTERRUPTED', transactions: [market] }), 'pt')
+    expect(summary.tone).toBe('warning')
+    expect(summary.lines[0]).toContain('Gasto de € 25,00 em Supermercado')
   })
 })
